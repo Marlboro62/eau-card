@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carte Eau, démo</title>
+<style>
+  body { margin: 0; padding: 24px 16px; background: #111827; font-family: Roboto, "Segoe UI", system-ui, sans-serif; color: #e5e7eb; }
+  body.light { background: #eef1f5; color: #1f2937; }
+  h1 { font-size: 1.2rem; margin: 0 0 4px; } p { margin: 0 0 18px; font-size: .9rem; opacity: .8; }
+  .grid { display: grid; grid-template-columns: minmax(300px, 520px); gap: 20px; }
+  .bar { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+  button { padding: 6px 12px; border-radius: 8px; border: 1px solid #4b5563; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+  button.on { background: #3aa7ff; border-color: #3aa7ff; color: #1a2434; }
+</style>
+</head>
+<body>
+<h1>Carte Eau</h1>
+<p>Démo avec des données fictives : la vraie carte, sans Home Assistant ni compteur.</p>
+<div class="bar">
+  <button data-s="l" class="on">Compteur en litres + débit (Aquaro)</button>
+  <button data-s="m3">Compteur en m³</button>
+  <button data-s="pulses">Impulsions de 1 L</button>
+  <button data-s="leak">Fuite</button>
+  <button data-s="frost">Gel</button>
+  <button data-s="theme">Clair / sombre</button>
+</div>
+<div class="grid" id="grid"></div>
+<script src="../eau-card.js"></script>
+<script>
+  // Données fictives : statistiques de Home Assistant (jour et heure) fabriquées pour la démo
+  const DAY = 86400000, H = 3600000, now = new Date();
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  // Foyer de 3 personnes : douches le matin, repas, lave-vaisselle le soir, arrosage l'été
+  const PROFILE = [0, 0, 0, 0, 0, 2, 18, 42, 22, 6, 5, 6, 12, 8, 4, 4, 5, 9, 16, 20, 26, 14, 6, 1];
+  const season = (t) => {
+    const d = new Date(t), doy = Math.floor((t - new Date(d.getFullYear(), 0, 1).getTime()) / DAY), day = Math.floor(t / DAY);
+    return (1 + 0.25 * Math.cos((2 * Math.PI * (doy - 200)) / 365)) * (1 + 0.25 * Math.sin(day * 1.7)) * (d.getFullYear() < now.getFullYear() ? 1.06 : 1);
+  };
+  let scen = "l", dark = true;
+  // Fuite : 6 L par heure en continu depuis deux jours (chasse d'eau qui coule)
+  const leakFrom = midnight - DAY;
+  const litersAt = (t) => PROFILE[new Date(t).getHours()] * season(t) + (scen === "leak" && t >= leakFrom ? 6 : 0);
+  const unit = () => (scen === "m3" ? "m³" : scen === "pulses" ? undefined : "L");
+  const toUnit = (l) => (scen === "m3" ? l / 1000 : l);
+  const BASE_INDEX = 41250; // litres au 1er janvier de l'an dernier
+  const series = (from, to, period) => {
+    const rows = [];
+    let st = BASE_INDEX;
+    for (let t = new Date(now.getFullYear() - 1, 0, 1).getTime(); t < from; t += H) st += litersAt(t);
+    const step = period === "day" ? DAY : H;
+    for (let t = from; t + step <= to; t += step) {
+      let c = 0;
+      if (period === "day") for (let h = 0; h < 24; h++) c += litersAt(t + h * H);
+      else c = litersAt(t);
+      st += c;
+      rows.push({ start: t, end: t + step, change: toUnit(c), state: toUnit(st) });
+    }
+    return { rows, st };
+  };
+  const lastHour = Math.floor((now.getTime() - 10 * 60000) / H) * H;
+  // un compteur par scénario : les statistiques lues par la carte sont gardées quelques minutes par compteur
+  let METER = "sensor.consommation_eau_maison_l";
+  const build = () => {
+    const live = series(midnight - DAY, lastHour, "hour").st + litersAt(now.getTime()) * ((now.getTime() - lastHour) / H);
+    const st = (s, a = {}, changedAgo = 0) => ({ state: String(s), attributes: a, last_updated: String(Math.random()), last_changed: new Date(Date.now() - changedAgo).toISOString() });
+    const flowing = scen === "leak" ? 0.1 : 6.2;
+    const states = {
+      [METER]: st(toUnit(live).toFixed(scen === "m3" ? 4 : scen === "pulses" ? 0 : 2), {
+        unit_of_measurement: unit(), device_class: scen === "pulses" ? undefined : "water",
+        state_class: "total_increasing", friendly_name: "Consommation eau maison" }, 40000),
+      "sensor.consommation_eau_maison_instantanee": st(flowing, { unit_of_measurement: "L/min", device_class: "volume_flow_rate", state_class: "measurement", friendly_name: "Consommation eau maison instantanée" }),
+      "sensor.active_leaks": st(scen === "leak" ? 1 : 0, { friendly_name: "Active Leaks" }),
+      "sensor.ambient_temperature": st(scen === "frost" ? 1.5 : 14.8, { unit_of_measurement: "°C", device_class: "temperature", friendly_name: "Ambient Temperature" }),
+      "input_number.prix_eau_m3": st(2.21, { unit_of_measurement: "€/m³" }),
+    };
+    return {
+      states,
+      themes: { darkMode: dark },
+      callWS: async (msg) => {
+        if (msg.type === "energy/get_prefs") return { energy_sources: [] };
+        const from = Date.parse(msg.start_time), to = Math.min(Date.parse(msg.end_time), msg.period === "hour" ? lastHour : midnight);
+        // comme Home Assistant : statistiques converties dans l'unité demandée (la carte demande des litres)
+        const k = msg.units?.volume === "L" && scen === "m3" ? 1000 : 1;
+        const rows = series(from, to, msg.period).rows.map((r) => ({ ...r, change: r.change * k, state: r.state * k }));
+        return { [METER]: rows };
+      },
+    };
+  };
+  const config = () => ({
+    type: "custom:eau-card", title: "Eau", entity: METER, days: 14, show_week: true,
+    ...(scen === "pulses" ? { meter: "pulses", pulse_volume: 1 } : {}),
+    ...(scen === "m3" || scen === "pulses" ? {} : { flow_entity: "sensor.consommation_eau_maison_instantanee" }),
+    leak_entity: "sensor.active_leaks",
+    temperature_entity: "sensor.ambient_temperature",
+    index_offset: scen === "pulses" ? 812.4 : null,
+    price_entity: "input_number.prix_eau_m3", sanitation_price: 1.94, subscription_price: 5.8,
+    theme: dark ? "v2" : "auto",
+  });
+  const draw = () => {
+    METER = `sensor.consommation_eau_maison_${scen}`;
+    try { Object.keys(localStorage).filter((k) => k.startsWith("eau-card:jours")).forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+    const grid = document.getElementById("grid");
+    grid.innerHTML = "";
+    const card = document.createElement("eau-card");
+    card.setConfig(config());
+    card.hass = build();
+    grid.appendChild(card);
+  };
+  document.querySelectorAll("[data-s]").forEach((b) => b.addEventListener("click", () => {
+    if (b.dataset.s === "theme") { dark = !dark; document.body.classList.toggle("light", !dark); }
+    else { scen = b.dataset.s; document.querySelectorAll("[data-s]:not([data-s=theme])").forEach((x) => x.classList.toggle("on", x === b)); }
+    draw();
+  }));
+  draw();
+</script>
+</body>
+</html>
