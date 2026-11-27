@@ -1,3 +1,5 @@
+<p align="center"><img src="https://raw.githubusercontent.com/Marlboro62/eau-card/main/images/icon-256.png" alt="Carte Eau" width="160"></p>
+
 <p>
   ☕ <strong>Si cette carte vous est utile, vous pouvez soutenir le projet :</strong>
 </p>
