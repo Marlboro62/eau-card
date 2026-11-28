@@ -53,11 +53,15 @@ Même présentation que la [Carte Gazpar](https://github.com/Marlboro62/gazpar-c
 
 ### Avec HACS
 
+La carte fait partie du catalogue par défaut de HACS.
+
 [![Ouvrir dans HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Marlboro62&repository=eau-card&category=plugin)
 
-1. Ouvrez **HACS**, menu ⋮ › **Dépôts personnalisés** : adresse `https://github.com/Marlboro62/eau-card`, catégorie **Tableau de bord** (Lovelace). Ou cliquez sur le bouton ci-dessus.
-2. Cherchez **Carte Eau**, installez-la, puis rechargez la page (**Ctrl+F5**).
+1. Ouvrez **HACS** et cherchez **Carte Eau** (ou cliquez sur le bouton ci-dessus).
+2. Installez-la, puis rechargez la page (**Ctrl+F5**).
 3. Ajoutez la carte **Carte Eau** à un tableau de bord : la carte propose le compteur d'eau qu'elle trouve, puis le débit, le détecteur de fuite, la température et la pile du **même appareil**.
+
+Si la carte n'apparaît pas encore dans la recherche, ajoutez-la comme dépôt personnalisé : menu ⋮ › **Dépôts personnalisés**, adresse `https://github.com/Marlboro62/eau-card`, catégorie **Tableau de bord** (Lovelace).
 
 ### Manuellement
 
