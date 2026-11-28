@@ -17,7 +17,7 @@
  * © 2026 Marlboro62.
  */
 (() => {
-const CARD_VERSION = "0.1.0";
+const CARD_VERSION = "0.1.1";
 
 /* ------------------------------------------------------------- affichage */
 
@@ -662,6 +662,8 @@ const EAU = {
 
 /** Litres : sans décimale à partir de 100 L, une en dessous. */
 const fmtL = (v) => (v === null || v === undefined ? "—" : fmt(v, Math.abs(v) >= 100 ? 0 : 1));
+/** Débit en L/min : deux décimales sous 1 L/min (un micro-débit de 0,03 L/min ne s'affiche pas « 0,0 »). */
+const fmtFlow = (v) => `${fmt(v, Math.abs(v) < 1 ? 2 : 1)} L/min`;
 
 const EAU_DEFAULTS = {
   title: "Eau",
@@ -670,9 +672,12 @@ const EAU_DEFAULTS = {
   pulse_volume: 1,
   index_offset: null,
   flow_entity: "",
+  flow_min: 0.1,
   leak_entity: "",
   temperature_entity: "",
   frost_temperature: 3,
+  battery_entity: "",
+  battery_low: 20,
   price: null,
   price_entity: "",
   sanitation_price: null,
@@ -712,6 +717,8 @@ ha-card.water.light { --med-water: #1673b8; --med-water-shine: #ffffff; }
 .eau-alt { font-size: calc(.85rem * var(--fs, 1)); color: var(--med-muted); margin-top: 2px; }
 .eau-live { display: inline-flex; align-items: center; gap: 6px; }
 .eau-live .dot.on { background: var(--med-water); box-shadow: 0 0 0 3px color-mix(in srgb, var(--med-water) 30%, transparent); animation: eau-pulse 1.6s infinite; }
+.eau-live .dot.micro { background: color-mix(in srgb, var(--med-water) 55%, transparent); }
+.zl-chip.k-warn { border-color: #f0a33a; } .zl-chip.k-warn b { color: #f0a33a; }
 @keyframes eau-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .eau-live .dot.on { animation: none; } }
 .zl-chip.k-wat { border-color: color-mix(in srgb, var(--eau-color, var(--med-water)) 55%, var(--med-line)); }
@@ -766,18 +773,32 @@ class EauCard extends HTMLElement {
     return document.createElement("eau-card-editor");
   }
 
-  /** Repère le compteur d'eau, son débit, l'entité de fuite et la température s'ils ont un nom parlant. */
+  /** Repère le compteur d'eau, puis son débit, l'entité de fuite, la température et la pile : d'abord parmi
+   *  les capteurs du même appareil (un Aquaro remonte tout ensemble), sinon d'après leur nom. */
   static getStubConfig(hass) {
     const states = hass?.states || {};
     const ids = eauCandidates(hass);
     const entity = ids.find((id) => ["l", "m3"].includes(EAU.kind(states[id]))) || ids[0] || "";
     const all = Object.entries(states);
+    // même appareil : registre des entités de Home Assistant, sinon même début d'entity_id (sensor.aquaro_sensor_8246…_)
+    const device = hass?.entities?.[entity]?.device_id || null;
+    const prefix = entity.replace(/^[^.]+\./, "").replace(/_[^_]+(_[^_]+)?$/, "");
+    const sibling = (id) => id !== entity && (device ? hass?.entities?.[id]?.device_id === device
+      : prefix.length >= 6 && id.replace(/^[^.]+\./, "").startsWith(`${prefix}_`));
+    const pick = (test) => (all.find(([id, st]) => sibling(id) && test(id, st)) || all.find(([id, st]) => test(id, st)) || [""])[0];
+    const pickSibling = (test) => (all.find(([id, st]) => sibling(id) && test(id, st)) || [""])[0];
     const named = (st, id) => EAU_NAME.test(`${id} ${st.attributes?.friendly_name || ""}`);
-    const flow = all.find(([id, st]) => id.startsWith("sensor.") && EAU.flowLpm(st) !== null
+    const flow = pick((id, st) => id.startsWith("sensor.") && EAU.flowLpm(st) !== null
       && (st.attributes?.device_class === "volume_flow_rate" || named(st, id)));
-    const leak = all.find(([id, st]) => /^(binary_)?sensor\./.test(id)
+    const leak = pick((id, st) => /^(binary_)?sensor\./.test(id)
       && (st.attributes?.device_class === "moisture" || /leak|fuite/i.test(`${id} ${st.attributes?.friendly_name || ""}`)));
-    return { entity, flow_entity: flow ? flow[0] : "", leak_entity: leak ? leak[0] : "" };
+    // température et pile : seulement celles du même appareil (une autre pièce ne dirait rien du compteur)
+    const temperature = pickSibling((id, st) => id.startsWith("sensor.") && st.attributes?.device_class === "temperature");
+    const battery = pickSibling((id, st) => id.startsWith("sensor.") && st.attributes?.device_class === "battery");
+    const out = { entity, flow_entity: flow, leak_entity: leak };
+    if (temperature) out.temperature_entity = temperature;
+    if (battery) out.battery_entity = battery;
+    return out;
   }
 
   setConfig(config) {
@@ -923,7 +944,7 @@ class EauCard extends HTMLElement {
 
   _signature() {
     const c = this._config;
-    const ids = [c.entity, c.flow_entity, c.leak_entity, c.temperature_entity, c.price_entity, c.sanitation_price_entity];
+    const ids = [c.entity, c.flow_entity, c.leak_entity, c.temperature_entity, c.battery_entity, c.price_entity, c.sanitation_price_entity];
     // la minute courante : « il y a … min » et « eau en cours » se mettent à jour
     return `${c.theme}|${this._hass?.themes?.darkMode}|${this._loadedAt}|${Math.floor(Date.now() / 60000)}|`
       + ids.map((id) => this._state(id)?.last_updated || "-").join("|");
@@ -1137,16 +1158,21 @@ class EauCard extends HTMLElement {
     const mins = changed ? Math.max(0, Math.floor((Date.now() - changed) / 60000)) : null;
     const lim = Math.max(1, Number(c.live_minutes) || EAU_DEFAULTS.live_minutes);
     const flow = this._flow();
-    // avec une entité de débit, c'est elle qui dit si l'eau coule ; sinon, les changements du compteur
-    const on = flow !== null ? flow > 0 : mins !== null && mins < lim;
+    // avec une entité de débit, c'est elle qui dit si l'eau coule (à partir du seuil flow_min) ; sinon, les changements du compteur
+    const on = flow !== null ? flow >= this._flowMin() : mins !== null && mins < lim;
+    // micro-débit : sous le seuil mais pas nul (bruit d'un capteur à ultrasons, ou goutte-à-goutte)
+    const micro = flow !== null && !on && flow > 0;
     const ago = mins === null ? "" : mins < 1 ? "à l'instant" : mins < 60 ? `il y a ${mins} min` : mins < 1440 ? `il y a ${Math.floor(mins / 60)} h` : `il y a ${Math.floor(mins / 1440)} j`;
-    const value = on && flow !== null ? `${fmt(flow, 1)} L/min` : ago;
+    const value = flow !== null && (on || micro) ? fmtFlow(flow) : ago;
+    const label = on ? "Eau en cours" : micro ? "Micro-débit" : "À l'arrêt";
+    const tip = micro ? `Débit sous le seuil de ${fmtFlow(this._flowMin())} : bruit du capteur ou goutte-à-goutte. Dernier changement du compteur ${ago}`
+      : `Dernier changement du compteur ${ago}`;
     return `<header>
       <div class="brand">${DROP_ICON}
         <div><div class="title">${esc(c.title)}</div><div class="sub">${esc(st?.attributes?.friendly_name || c.entity)}</div></div>
       </div>
-      <div class="pill" title="Dernier changement du compteur ${esc(ago)}">
-        <span class="eau-live"><span class="dot${on ? " on" : ""}"></span><span class="pill-l">${on ? "Eau en cours" : "À l'arrêt"}</span></span>
+      <div class="pill" title="${esc(tip)}">
+        <span class="eau-live"><span class="dot${on ? " on" : micro ? " micro" : ""}"></span><span class="pill-l">${label}</span></span>
         ${value ? `<span class="pill-v">${esc(value)}</span>` : ""}
       </div>
     </header>`;
@@ -1169,6 +1195,11 @@ class EauCard extends HTMLElement {
       out.push(`<div class="eau-alert cold" role="alert"><i>❄</i><div><b>Risque de gel : ${fmt(t, 1)} °C</b>
         <span>Protégez le compteur et les tuyaux (isolant, robinet de purge).</span></div></div>`);
     }
+    const b = this._battery();
+    if (b !== null && b <= this._batteryLow()) {
+      out.push(`<div class="eau-alert cold" role="alert"><i>🔋</i><div><b>Pile du capteur faible : ${fmt(b, 0)} %</b>
+        <span>Changez-la bientôt : sans pile, plus de relevé ni d'alerte de fuite.</span></div></div>`);
+    }
     return out.join("");
   }
 
@@ -1183,6 +1214,23 @@ class EauCard extends HTMLElement {
   _frost() {
     const f = EAU.num(this._config.frost_temperature);
     return f === null ? EAU_DEFAULTS.frost_temperature : f;
+  }
+
+  /** Seuil de débit en L/min à partir duquel l'eau « coule » (en dessous : micro-débit). */
+  _flowMin() {
+    const f = EAU.num(this._config.flow_min);
+    return f === null || f < 0 ? EAU_DEFAULTS.flow_min : f;
+  }
+
+  /** Charge de la pile du capteur en % (entité facultative), null sinon. */
+  _battery() {
+    const v = EAU.num(this._state(this._config.battery_entity)?.state);
+    return v === null ? null : Math.max(0, Math.min(100, v));
+  }
+
+  _batteryLow() {
+    const b = EAU.num(this._config.battery_low);
+    return b === null ? EAU_DEFAULTS.battery_low : b;
   }
 
   /* ----------------------------------------------------------- le jour */
@@ -1305,15 +1353,21 @@ class EauCard extends HTMLElement {
     if (idx !== null) chips.push(chip("Index", `${fmt(idx, 3)} m³`, "k-wat", c.entity));
     const flow = this._flow();
     const flowSt = this._state(c.flow_entity);
-    if (flow !== null) chips.push(chip("Débit", `${fmt(flow, 1)} L/min`, "", c.flow_entity));
-    else if (flowSt && EAU.num(flowSt.state) !== null) chips.push(chip("Débit", `${fmt(EAU.num(flowSt.state), 2)} ${esc(EAU.unit(flowSt))}`, "", c.flow_entity));
+    if (flow !== null) {
+      const micro = flow > 0 && flow < this._flowMin();
+      chips.push(chip(micro ? "Micro-débit" : "Débit", fmtFlow(flow), "",
+        micro ? `${c.flow_entity} : sous le seuil de ${fmtFlow(this._flowMin())} (bruit du capteur ou goutte-à-goutte)` : c.flow_entity));
+    } else if (flowSt && EAU.num(flowSt.state) !== null) chips.push(chip("Débit", `${fmt(EAU.num(flowSt.state), 2)} ${esc(EAU.unit(flowSt))}`, "", c.flow_entity));
     const leakSt = this._state(c.leak_entity);
     const leak = EAU.leakOf(leakSt);
-    if (leak) chips.push(chip("Fuite", leak === "leak" ? "Détectée" : leak === "dry" ? "Aucune" : "État inconnu", leak === "leak" ? "k-alert" : leak === "dry" ? "k-ok" : "", `${c.leak_entity} : ${leakSt.state}`));
+    // état inconnu (détecteur pas encore actif, ou « Inconnu » au démarrage) : pas de pastille
+    if (leak === "leak" || leak === "dry") chips.push(chip("Fuite", leak === "leak" ? "Détectée" : "Aucune", leak === "leak" ? "k-alert" : "k-ok", `${c.leak_entity} : ${leakSt.state}`));
     if (night) chips.push(chip(`Nuit ${night.s} h - ${night.e} h`, night.leak ? `${fmtL(night.total)} L en continu` : `${fmtL(night.total)} L`, night.leak ? "k-alert" : "k-ok",
       `Débit continu si chaque heure de la plage dépasse ${fmtL(night.min)} L (heure la plus basse : ${fmtL(night.low)} L)`));
     const t = this._temp();
     if (t !== null) chips.push(chip("Température", `${fmt(t, 1)} °C`, t <= this._frost() ? "k-cold" : "", c.temperature_entity));
+    const bat = this._battery();
+    if (bat !== null) chips.push(chip("Pile", `${fmt(bat, 0)} %`, bat <= this._batteryLow() ? "k-warn" : "", c.battery_entity));
     if (price) chips.push(chip(san ? "Eau potable" : "Prix", `${fmt(price.value, 4)} €/m³`, "", `Prix ${price.src}`));
     if (san) chips.push(chip("Assainissement", `${fmt(san.value, 4)} €/m³`, "", `Prix ${san.src}`));
     if (price && san) chips.push(chip("Total", `${fmt(price.value + san.value, 4)} €/m³`, "", "Eau potable + assainissement"));
@@ -1453,6 +1507,11 @@ class EauCard extends HTMLElement {
     }
     if (c.leak_entity && !this._state(c.leak_entity)) bits.push(`Entité de fuite introuvable : <code>${esc(c.leak_entity)}</code>.`);
     if (c.temperature_entity && !this._state(c.temperature_entity)) bits.push(`Température introuvable : <code>${esc(c.temperature_entity)}</code>.`);
+    const batSt = this._state(c.battery_entity);
+    if (c.battery_entity && !batSt) bits.push(`Pile introuvable : <code>${esc(c.battery_entity)}</code>.`);
+    else if (batSt && EAU.num(batSt.state) !== null && EAU.unit(batSt) && EAU.unit(batSt) !== "%") {
+      bits.push(`La pile <code>${esc(c.battery_entity)}</code> est en « ${esc(EAU.unit(batSt))} » : la carte attend un pourcentage (%).`);
+    }
     if (c.night_check !== false && !this._nightRange()) bits.push("Surveillance de nuit ignorée : l'heure de début doit être avant l'heure de fin (par exemple de 1 h à 5 h).");
     if (c.show_cost) {
       for (const [p, name] of [[this._priceInfo, "de l'eau"], [this._sanInfo, "de l'assainissement"]]) {
@@ -1506,6 +1565,7 @@ const EAU_SCHEMA = [
   { name: "pulse_volume", selector: { number: { min: 0.01, max: 1000, step: 0.01, mode: "box", unit_of_measurement: "L" } } },
   { name: "index_offset", selector: { number: { min: 0, max: 999999, step: 0.001, mode: "box", unit_of_measurement: "m³" } } },
   { name: "flow_entity", selector: { entity: { domain: "sensor" } } },
+  { name: "flow_min", selector: { number: { min: 0, max: 5, step: 0.01, mode: "box", unit_of_measurement: "L/min" } } },
   { name: "live_minutes", selector: { number: { min: 1, max: 60, step: 1, mode: "box", unit_of_measurement: "min" } } },
   { name: "leak_entity", selector: { entity: { domain: ["binary_sensor", "sensor"] } } },
   { name: "night_check", selector: { boolean: {} } },
@@ -1514,6 +1574,8 @@ const EAU_SCHEMA = [
   { name: "night_min", selector: { number: { min: 0.1, max: 100, step: 0.1, mode: "box", unit_of_measurement: "L/h" } } },
   { name: "temperature_entity", selector: { entity: { domain: "sensor" } } },
   { name: "frost_temperature", selector: { number: { min: -10, max: 10, step: 0.5, mode: "box", unit_of_measurement: "°C" } } },
+  { name: "battery_entity", selector: { entity: { domain: "sensor" } } },
+  { name: "battery_low", selector: { number: { min: 1, max: 99, step: 1, mode: "box", unit_of_measurement: "%" } } },
   { name: "show_cost", selector: { boolean: {} } },
   { name: "price", selector: { number: { min: 0, max: 20, step: 0.0001, mode: "box", unit_of_measurement: "€/m³" } } },
   { name: "price_entity", selector: { entity: { domain: PRICE_DOMAINS } } },
@@ -1551,6 +1613,7 @@ const EAU_LABELS = {
   pulse_volume: "Volume d'une impulsion en litres, pour un compteur en impulsions (souvent 1 L ou 10 L)",
   index_offset: "Index de départ, en m³, ajouté à l'index affiché (un module compte souvent depuis 0 à son installation)",
   flow_entity: "Débit instantané (facultatif : L/min, L/h ou m³/h ; allume « Eau en cours »)",
+  flow_min: "« Eau en cours » à partir d'un débit de … L/min (en dessous : micro-débit, souvent le bruit du capteur)",
   live_minutes: "Sans débit : « Eau en cours » si le compteur a bougé depuis moins de … minutes",
   leak_entity: "Détecteur de fuite (facultatif : capteur binaire, nombre de fuites ou état texte)",
   night_check: "Surveiller la nuit : alerte si l'eau coule chaque heure de la plage (fuite possible)",
@@ -1559,6 +1622,8 @@ const EAU_LABELS = {
   night_min: "Débit continu à partir de … litres par heure",
   temperature_entity: "Température ambiante (facultatif : alerte de gel)",
   frost_temperature: "Alerte de gel à partir de … °C",
+  battery_entity: "Pile du capteur, en % (facultatif : alerte de pile faible)",
+  battery_low: "Alerte de pile faible à partir de … %",
   show_cost: "Afficher les coûts estimés",
   price: "Prix du m³ d'eau potable TTC (facultatif : passe avant l'entité et le tableau Énergie)",
   price_entity: "…ou entité du prix (input_number en €/m³, ou €/L si son unité le dit)",

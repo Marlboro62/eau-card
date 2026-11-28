@@ -22,7 +22,7 @@
   <button data-s="m3">Compteur en m³</button>
   <button data-s="pulses">Impulsions de 1 L</button>
   <button data-s="leak">Fuite</button>
-  <button data-s="frost">Gel</button>
+  <button data-s="frost">Gel, pile faible</button>
   <button data-s="theme">Clair / sombre</button>
 </div>
 <div class="grid" id="grid"></div>
@@ -64,13 +64,16 @@
   const build = () => {
     const live = series(midnight - DAY, lastHour, "hour").st + litersAt(now.getTime()) * ((now.getTime() - lastHour) / H);
     const st = (s, a = {}, changedAgo = 0) => ({ state: String(s), attributes: a, last_updated: String(Math.random()), last_changed: new Date(Date.now() - changedAgo).toISOString() });
-    const flowing = scen === "leak" ? 0.1 : 6.2;
+    // gel : micro-débit de 0,03 L/min sous le seuil (bruit du capteur à ultrasons)
+    const flowing = scen === "leak" ? 0.1 : scen === "frost" ? 0.03 : 6.2;
     const states = {
       [METER]: st(toUnit(live).toFixed(scen === "m3" ? 4 : scen === "pulses" ? 0 : 2), {
         unit_of_measurement: unit(), device_class: scen === "pulses" ? undefined : "water",
         state_class: "total_increasing", friendly_name: "Consommation eau maison" }, 40000),
       "sensor.consommation_eau_maison_instantanee": st(flowing, { unit_of_measurement: "L/min", device_class: "volume_flow_rate", state_class: "measurement", friendly_name: "Consommation eau maison instantanée" }),
-      "sensor.active_leaks": st(scen === "leak" ? 1 : 0, { friendly_name: "Active Leaks" }),
+      // Aquaro : « Active Leaks » encore inactif (Inconnu), sauf dans le scénario fuite
+      "sensor.active_leaks": st(scen === "leak" ? 1 : scen === "l" ? "unknown" : 0, { friendly_name: "Active Leaks" }),
+      "sensor.battery": st(scen === "frost" ? 12 : 100, { unit_of_measurement: "%", device_class: "battery", friendly_name: "Battery" }),
       "sensor.ambient_temperature": st(scen === "frost" ? 1.5 : 14.8, { unit_of_measurement: "°C", device_class: "temperature", friendly_name: "Ambient Temperature" }),
       "input_number.prix_eau_m3": st(2.21, { unit_of_measurement: "€/m³" }),
     };
@@ -93,6 +96,7 @@
     ...(scen === "m3" || scen === "pulses" ? {} : { flow_entity: "sensor.consommation_eau_maison_instantanee" }),
     leak_entity: "sensor.active_leaks",
     temperature_entity: "sensor.ambient_temperature",
+    battery_entity: "sensor.battery",
     index_offset: scen === "pulses" ? 812.4 : null,
     price_entity: "input_number.prix_eau_m3", sanitation_price: 1.94, subscription_price: 5.8,
     theme: dark ? "v2" : "auto",

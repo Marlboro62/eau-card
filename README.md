@@ -39,12 +39,12 @@ Même présentation que la [Carte Gazpar](https://github.com/Marlboro62/gazpar-c
 ## Ce que la carte affiche
 
 - **Aujourd'hui, en direct** : consommation depuis minuit en litres (et en m³), coût, écart avec hier à la même heure.
-- **Eau en cours** : une pastille s'allume quand l'eau coule, avec le débit en L/min (d'après le capteur de débit, ou à défaut les changements du compteur).
-- **Alertes** : fuite signalée par votre détecteur, **débit continu la nuit** (l'eau a coulé chaque heure entre 1 h et 5 h : chasse d'eau qui fuit, robinet mal fermé), **risque de gel** d'après la température ambiante.
+- **Eau en cours** : une pastille s'allume quand l'eau coule, avec le débit en L/min (d'après le capteur de débit, ou à défaut les changements du compteur). Un débit très faible, sous le seuil `flow_min`, s'affiche en **micro-débit** : bruit d'un capteur à ultrasons, ou goutte-à-goutte.
+- **Alertes** : fuite signalée par votre détecteur, **débit continu la nuit** (l'eau a coulé chaque heure entre 1 h et 5 h : chasse d'eau qui fuit, robinet mal fermé), **risque de gel** d'après la température ambiante, **pile faible** du capteur.
 - **Heure par heure** du jour affiché, en litres (les heures de la plage de nuit en violet).
 - **Jours précédents** : les flèches ‹ › (ou un clic sur une barre du graphique) affichent un autre jour ; « Aujourd'hui » revient au jour en cours.
 - **Détail du jour** : eau potable, assainissement, abonnement, total.
-- **Compteur** : index en m³, débit, état de la fuite, bilan de la nuit, température, prix du m³ et du litre.
+- **Compteur** : index en m³, débit, état de la fuite (masqué tant que le détecteur ne renvoie rien), bilan de la nuit, température, pile, prix du m³ et du litre.
 - **Semaine, mois et année** en m³ jusqu'à hier, avec la projection du mois en cours et la comparaison avec l'an dernier (seulement si les statistiques couvrent presque toute la période).
 - **Graphique** des 7, 14 ou 31 derniers jours.
 - **Sections rabattables** : Compteur, Semaine, mois et année, et Historique se replient d'un clic, avec un résumé sur la ligne du titre.
@@ -57,7 +57,7 @@ Même présentation que la [Carte Gazpar](https://github.com/Marlboro62/gazpar-c
 
 1. Ouvrez **HACS**, menu ⋮ › **Dépôts personnalisés** : adresse `https://github.com/Marlboro62/eau-card`, catégorie **Tableau de bord** (Lovelace). Ou cliquez sur le bouton ci-dessus.
 2. Cherchez **Carte Eau**, installez-la, puis rechargez la page (**Ctrl+F5**).
-3. Ajoutez la carte **Carte Eau** à un tableau de bord : l'éditeur propose le compteur d'eau, le débit et le détecteur de fuite qu'il trouve.
+3. Ajoutez la carte **Carte Eau** à un tableau de bord : la carte propose le compteur d'eau qu'elle trouve, puis le débit, le détecteur de fuite, la température et la pile du **même appareil**.
 
 ### Manuellement
 
@@ -75,6 +75,7 @@ entity: sensor.consommation_eau_maison                   # compteur cumulé en L
 flow_entity: sensor.consommation_eau_maison_instantanee  # débit en L/min (facultatif)
 leak_entity: sensor.active_leaks                         # détecteur de fuite (facultatif)
 temperature_entity: sensor.ambient_temperature           # température ambiante (facultatif)
+battery_entity: sensor.battery                           # pile du capteur, en % (facultatif)
 price: 2.21                                              # eau potable, en €/m³ TTC
 sanitation_price: 1.94                                   # assainissement, en €/m³ TTC (facultatif)
 subscription_price: 5.80                                 # abonnement mensuel TTC (facultatif)
@@ -87,6 +88,7 @@ subscription_price: 5.80                                 # abonnement mensuel TT
 | `pulse_volume` | Volume d'une impulsion **en litres**, pour un compteur en impulsions (inscrit sur le compteur : souvent 1 L ou 10 L) | `1` |
 | `index_offset` | Index de départ en m³, ajouté à l'**index affiché** pour qu'il corresponde à celui du compteur (un module compte souvent depuis 0 à son installation). Sans effet sur les consommations | — |
 | `flow_entity` | Débit instantané (L/min, L/h, m³/h…) : allume la pastille « Eau en cours » et affiche le débit | — |
+| `flow_min` | Débit à partir duquel la pastille passe à « Eau en cours » ; en dessous, « Micro-débit » | `0.1` L/min |
 | `live_minutes` | Sans débit : « Eau en cours » si le compteur a bougé depuis moins de … minutes | `5` |
 | `leak_entity` | Détecteur de fuite : capteur binaire (`on` = fuite), nombre de fuites (plus de 0 = fuite) ou état texte | — |
 | `night_check` | Alerte si l'eau a coulé **chaque heure** de la plage de nuit (fuite probable) | `true` |
@@ -94,6 +96,8 @@ subscription_price: 5.80                                 # abonnement mensuel TT
 | `night_min` | Débit continu à partir de … litres par heure | `1` |
 | `temperature_entity` | Température ambiante près du compteur (alerte de gel) | — |
 | `frost_temperature` | Alerte de gel à partir de … °C | `3` |
+| `battery_entity` | Pile du capteur, en % (alerte de pile faible) | — |
+| `battery_low` | Alerte de pile faible à partir de … % | `20` |
 | `price` | Prix du m³ d'**eau potable** TTC, en €/m³ : passe avant les deux suivants | — |
 | `price_entity` | …ou entité du prix (`input_number` en €/m³, ou en €/L si son unité le dit) | — |
 | `energy_prices` | Sinon, prendre le prix de l'eau réglé dans le **tableau Énergie** | `true` |
@@ -111,16 +115,31 @@ subscription_price: 5.80                                 # abonnement mensuel TT
 
 ## Exemple : Aquaro
 
-Un Aquaro remonte en général quatre entités (les noms exacts dépendent de votre installation : vérifiez-les dans **Outils de développement › États**) :
+Un Aquaro (FlowMonitor d'AquaroTech, remonté par **MQTT**) crée un appareil avec ces entités, toutes nommées `sensor.aquaro_sensor_<numéro>_…` :
 
 | Entité | Option de la carte |
 | --- | --- |
-| Consommation cumulée, en **L** (par exemple « Consommation eau maison ») | `entity` |
-| Consommation instantanée, en **L/min** | `flow_entity` |
-| Fuites actives (« Active Leaks ») | `leak_entity` |
-| Température ambiante (« Ambient Temperature ») | `temperature_entity` |
+| `…_cumulative_usage` : consommation cumulée, en **L** (« Consommation eau maison ») | `entity` |
+| `…_water_flow` : consommation instantanée, en **L/min** | `flow_entity` |
+| `…_active_leaks` : fuites actives (« Active Leaks ») | `leak_entity` |
+| `…_ambient_temperature` : température ambiante | `temperature_entity` |
+| `…_battery` : pile, en % | `battery_entity` |
 
-Attention à ne pas choisir la consommation **instantanée** comme compteur : c'est un débit, la carte le signale.
+```yaml
+type: custom:eau-card
+entity: sensor.aquaro_sensor_82464210604357_cumulative_usage
+flow_entity: sensor.aquaro_sensor_82464210604357_water_flow
+leak_entity: sensor.aquaro_sensor_82464210604357_active_leaks
+temperature_entity: sensor.aquaro_sensor_82464210604357_ambient_temperature
+battery_entity: sensor.aquaro_sensor_82464210604357_battery
+price: 4.15   # prix du m³ tout compris, tel qu'indiqué sur la facture
+```
+
+Remplacez le numéro par celui de votre capteur (**Outils de développement › États**). En ajoutant la carte, il suffit de choisir le compteur : les autres entités du même appareil sont proposées d'elles-mêmes.
+
+- Attention à ne pas choisir la consommation **instantanée** comme compteur : c'est un débit, la carte le signale.
+- Tant que « Active Leaks » reste « Inconnu » (fonction encore en développement chez Aquaro), la carte ne l'affiche pas ; la **surveillance de nuit** détecte quand même un débit continu.
+- Le capteur à ultrasons peut indiquer quelques centilitres par minute sans que l'eau coule : c'est le **micro-débit**, sous le seuil `flow_min`.
 
 ## Le prix de l'eau
 
@@ -130,7 +149,7 @@ Sur la facture d'eau, le prix du m³ se décompose en général en trois parts :
 - `sanitation_price` : celui de la part assainissement, TTC (à laisser vide si vous n'êtes pas raccordé au tout-à-l'égout) ;
 - `subscription_price` : les parts fixes (abonnement), ramenées au mois.
 
-Si vous ne voulez qu'un prix, mettez le prix total du m³ dans `price`. La carte signale un prix qui semble saisi au litre au lieu du m³, ou un abonnement qui semble annuel.
+Si votre facture donne directement un **prix tout compris au m³** (c'est le cas chez Suez, par exemple), mettez-le dans `price` et laissez `sanitation_price` vide. La carte signale un prix qui semble saisi au litre au lieu du m³, ou un abonnement qui semble annuel.
 
 ## Bon à savoir
 
