@@ -59,7 +59,7 @@ La carte fait partie du catalogue par défaut de HACS.
 
 1. Ouvrez **HACS** et cherchez **Carte Eau** (ou cliquez sur le bouton ci-dessus).
 2. Installez-la, puis rechargez la page (**Ctrl+F5**).
-3. Ajoutez la carte **Carte Eau** à un tableau de bord : la carte propose le compteur d'eau qu'elle trouve, puis le débit, le détecteur de fuite, la température et la pile du **même appareil**.
+3. Ajoutez la carte **Carte Eau** à un tableau de bord : la carte propose le compteur d'eau qu'elle trouve (s'il y en a plusieurs, celui qui affiche le plus gros volume : le compteur général plutôt que celui de l'arrosage), puis le débit, le détecteur de fuite, la température et la pile du **même appareil**.
 
 Si la carte n'apparaît pas encore dans la recherche, ajoutez-la comme dépôt personnalisé : menu ⋮ › **Dépôts personnalisés**, adresse `https://github.com/Marlboro62/eau-card`, catégorie **Tableau de bord** (Lovelace).
 
@@ -157,6 +157,7 @@ Si votre facture donne directement un **prix tout compris au m³** (c'est le cas
 
 ## Bon à savoir
 
+- **Plusieurs compteurs** (maison et arrosage, par exemple) : mettez une carte par compteur, chacune avec son `title`. Le compteur général inclut en général les autres.
 - Le compteur doit avoir des **statistiques à long terme** (classe d'état `total_increasing`) : la carte lit les totaux par jour et par heure enregistrés par Home Assistant. Sans elles, elle le signale.
 - L'historique commence à la mise en service du capteur dans Home Assistant.
 - La **surveillance de nuit** se fonde sur les statistiques par heure : une chasse d'eau qui fuit consomme quelques litres chaque heure, alors qu'une consommation normale laisse des heures à zéro. Un adoucisseur qui se régénère la nuit ou un arrosage automatique peuvent la déclencher : décalez la plage ou relevez `night_min`.

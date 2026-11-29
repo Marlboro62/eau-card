@@ -17,7 +17,7 @@
  * © 2026 Marlboro62.
  */
 (() => {
-const CARD_VERSION = "0.1.1";
+const CARD_VERSION = "0.1.2";
 
 /* ------------------------------------------------------------- affichage */
 
@@ -761,12 +761,21 @@ async function eauDaily(call, id, units, yearStart) {
 
 const EAU_NAME = /eau|water|aquaro|wasser|agua/i;
 
-/** Compteurs d'eau proposés par l'éditeur et le message d'erreur : classe water, ou nom parlant et cumulé. */
-const eauCandidates = (hass) =>
-  Object.entries(hass?.states || {})
+/** Compteurs d'eau proposés par l'éditeur et le message d'erreur : classe water, ou nom parlant et cumulé.
+ *  Rangés du plus gros volume au plus petit : avec un compteur général et des compteurs secondaires (arrosage,
+ *  piscine…), le général les inclut, c'est donc lui qui vient en premier. Les compteurs sans unité de volume suivent. */
+const eauCandidates = (hass) => {
+  const liters = (st) => {
+    const v = EAU.num(st?.state);
+    const k = EAU_LITERS[EAU.unit(st)];
+    return v === null || !k ? -1 : v * k;
+  };
+  return Object.entries(hass?.states || {})
     .filter(([id, st]) => id.startsWith("sensor.") && ["total_increasing", "total"].includes(st.attributes?.state_class)
       && (st.attributes?.device_class === "water" || EAU_NAME.test(`${id} ${st.attributes?.friendly_name || ""}`)))
+    .sort(([, a], [, b]) => liters(b) - liters(a))
     .map(([id]) => id);
+};
 
 class EauCard extends HTMLElement {
   static getConfigElement() {
