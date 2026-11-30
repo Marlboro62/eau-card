@@ -119,6 +119,9 @@ subscription_price: 5.80                                 # abonnement mensuel TT
 | `sanitation_price_entity` | …ou entité qui le donne | — |
 | `subscription_price` | Abonnement **mensuel** TTC (eau et assainissement), ajouté au coût au prorata des jours. Facturé à l'année : divisez par 12 | — |
 | `days` | Jours affichés dans le graphique : 7, 14 ou 31 | `14` |
+| `show_subtitle`, `subtitle` | Sous-titre sous le titre, et son texte | `true`, nom du compteur |
+| `show_status` | État « Eau en cours », « Micro-débit » ou « À l'arrêt » à droite | `true` |
+| `show_index`, `show_flow`, `show_leak`, `show_night`, `show_temperature`, `show_battery`, `show_price`, `show_sanitation`, `show_total_price`, `show_liter_price` | Un interrupteur par case de la section « Compteur » (dans l'éditeur : « Informations affichées ») ; l'affichage seulement : les calculs et les alertes (fuite, nuit, gel, pile) ne changent pas | `true` |
 | `show_cost`, `show_details`, `show_scale` | Coûts, détail du jour, échelle des graphiques | `true` |
 | `show_live`, `show_totals`, `show_chart` | Afficher les sections « Compteur », « Semaine, mois et année », « Historique » | `true` |
 | `live_open`, `totals_open`, `chart_open` | Sections ouvertes au départ (un clic sur leur titre les rabat, choix retenu par le navigateur) | `true` |

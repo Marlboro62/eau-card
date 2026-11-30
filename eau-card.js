@@ -17,7 +17,7 @@
  * © 2026 Marlboro62.
  */
 (() => {
-const CARD_VERSION = "0.1.3";
+const CARD_VERSION = "0.2.0-beta.1";
 
 /* ------------------------------------------------------------- affichage */
 
@@ -690,6 +690,20 @@ const EAU_DEFAULTS = {
   night_min: 1,
   days: 14,
   live_minutes: 5,
+  // informations affichées, chacune avec son interrupteur
+  subtitle: "",
+  show_subtitle: true,
+  show_status: true,
+  show_index: true,
+  show_flow: true,
+  show_leak: true,
+  show_night: true,
+  show_temperature: true,
+  show_battery: true,
+  show_price: true,
+  show_sanitation: true,
+  show_total_price: true,
+  show_liter_price: true,
   show_cost: true,
   show_details: true,
   show_scale: true,
@@ -1185,12 +1199,12 @@ class EauCard extends HTMLElement {
       : `Dernier changement du compteur ${ago}`;
     return `<header>
       <div class="brand">${DROP_ICON}
-        <div><div class="title">${esc(c.title)}</div><div class="sub">${esc(st?.attributes?.friendly_name || c.entity)}</div></div>
+        <div><div class="title">${esc(c.title)}</div>${c.show_subtitle !== false ? `<div class="sub">${esc(c.subtitle || st?.attributes?.friendly_name || c.entity)}</div>` : ""}</div>
       </div>
-      <div class="pill" title="${esc(tip)}">
+      ${c.show_status === false ? "" : `<div class="pill" title="${esc(tip)}">
         <span class="eau-live"><span class="dot${on ? " on" : micro ? " micro" : ""}"></span><span class="pill-l">${label}</span></span>
         ${value ? `<span class="pill-v">${esc(value)}</span>` : ""}
-      </div>
+      </div>`}
     </header>`;
   }
 
@@ -1366,10 +1380,10 @@ class EauCard extends HTMLElement {
     // index de départ (m³) : un module qui compte depuis 0 à son installation rejoint l'index du compteur
     const off = EAU.num(c.index_offset) || 0;
     const idx = this._current !== null ? this._current / 1000 + off : null;
-    if (idx !== null) chips.push(chip("Index", `${fmt(idx, 3)} m³`, "k-wat", c.entity));
+    if (c.show_index !== false && idx !== null) chips.push(chip("Index", `${fmt(idx, 3)} m³`, "k-wat", c.entity));
     const flow = this._flow();
     const flowSt = this._state(c.flow_entity);
-    if (flow !== null) {
+    if (c.show_flow === false) { /* case cachée */ } else if (flow !== null) {
       const micro = flow > 0 && flow < this._flowMin();
       chips.push(chip(micro ? "Micro-débit" : "Débit", fmtFlow(flow), "",
         micro ? `${c.flow_entity} : sous le seuil de ${fmtFlow(this._flowMin())} (bruit du capteur ou goutte-à-goutte)` : c.flow_entity));
@@ -1377,20 +1391,20 @@ class EauCard extends HTMLElement {
     const leakSt = this._state(c.leak_entity);
     const leak = EAU.leakOf(leakSt);
     // état inconnu (détecteur pas encore actif, ou « Inconnu » au démarrage) : pas de pastille
-    if (leak === "leak" || leak === "dry") chips.push(chip("Fuite", leak === "leak" ? "Détectée" : "Aucune", leak === "leak" ? "k-alert" : "k-ok", `${c.leak_entity} : ${leakSt.state}`));
-    if (night) chips.push(chip(`Nuit ${night.s} h - ${night.e} h`, night.leak ? `${fmtL(night.total)} L en continu` : `${fmtL(night.total)} L`, night.leak ? "k-alert" : "k-ok",
+    if (c.show_leak !== false && (leak === "leak" || leak === "dry")) chips.push(chip("Fuite", leak === "leak" ? "Détectée" : "Aucune", leak === "leak" ? "k-alert" : "k-ok", `${c.leak_entity} : ${leakSt.state}`));
+    if (c.show_night !== false && night) chips.push(chip(`Nuit ${night.s} h - ${night.e} h`, night.leak ? `${fmtL(night.total)} L en continu` : `${fmtL(night.total)} L`, night.leak ? "k-alert" : "k-ok",
       `Débit continu si chaque heure de la plage dépasse ${fmtL(night.min)} L (heure la plus basse : ${fmtL(night.low)} L)`));
     const t = this._temp();
-    if (t !== null) chips.push(chip("Température", `${fmt(t, 1)} °C`, t <= this._frost() ? "k-cold" : "", c.temperature_entity));
+    if (c.show_temperature !== false && t !== null) chips.push(chip("Température", `${fmt(t, 1)} °C`, t <= this._frost() ? "k-cold" : "", c.temperature_entity));
     const bat = this._battery();
-    if (bat !== null) chips.push(chip("Pile", `${fmt(bat, 0)} %`, bat <= this._batteryLow() ? "k-warn" : "", c.battery_entity));
-    if (price) chips.push(chip(san ? "Eau potable" : "Prix", `${fmt(price.value, 4)} €/m³`, "", `Prix ${price.src}`));
-    if (san) chips.push(chip("Assainissement", `${fmt(san.value, 4)} €/m³`, "", `Prix ${san.src}`));
-    if (price && san) chips.push(chip("Total", `${fmt(price.value + san.value, 4)} €/m³`, "", "Eau potable + assainissement"));
-    if (price || san) chips.push(chip("Prix du litre", `${fmt(((price?.value || 0) + (san?.value || 0)) / 1000, 5)} €`, "", "Prix du m³ ÷ 1 000"));
+    if (c.show_battery !== false && bat !== null) chips.push(chip("Pile", `${fmt(bat, 0)} %`, bat <= this._batteryLow() ? "k-warn" : "", c.battery_entity));
+    if (c.show_price !== false && price) chips.push(chip(san ? "Eau potable" : "Prix", `${fmt(price.value, 4)} €/m³`, "", `Prix ${price.src}`));
+    if (c.show_sanitation !== false && san) chips.push(chip("Assainissement", `${fmt(san.value, 4)} €/m³`, "", `Prix ${san.src}`));
+    if (c.show_total_price !== false && price && san) chips.push(chip("Total", `${fmt(price.value + san.value, 4)} €/m³`, "", "Eau potable + assainissement"));
+    if (c.show_liter_price !== false && (price || san)) chips.push(chip("Prix du litre", `${fmt(((price?.value || 0) + (san?.value || 0)) / 1000, 5)} €`, "", "Prix du m³ ÷ 1 000"));
     if (!chips.length) return "";
     const open = this._isOpen("live");
-    const summary = [idx !== null ? `Index ${fmt(idx, 3)} m³` : "", leak === "leak" ? "fuite !" : ""].filter(Boolean).join(" · ");
+    const summary = [c.show_index !== false && idx !== null ? `Index ${fmt(idx, 3)} m³` : "", leak === "leak" ? "fuite !" : ""].filter(Boolean).join(" · ");
     return `<section class="zl-meter"><div class="zl-fold${open ? " open" : ""}">
       <button class="zl-fold-h" data-fold="live" aria-expanded="${open}">
         <span class="zl-fold-c" aria-hidden="true">›</span><span>Compteur</span>${open ? "" : `<em>${summary}</em>`}
@@ -1606,6 +1620,22 @@ const EAU_SCHEMA = [
     { value: "14", label: "14 jours" },
     { value: "31", label: "31 jours" },
   ] } } },
+  // bloc dépliable de l'éditeur : un interrupteur par information
+  { type: "expandable", name: "", flatten: true, title: "Informations affichées (afficher / cacher)", schema: [
+    { name: "show_subtitle", selector: { boolean: {} } },
+    { name: "subtitle", selector: { text: {} } },
+    { name: "show_status", selector: { boolean: {} } },
+    { name: "show_index", selector: { boolean: {} } },
+    { name: "show_flow", selector: { boolean: {} } },
+    { name: "show_leak", selector: { boolean: {} } },
+    { name: "show_night", selector: { boolean: {} } },
+    { name: "show_temperature", selector: { boolean: {} } },
+    { name: "show_battery", selector: { boolean: {} } },
+    { name: "show_price", selector: { boolean: {} } },
+    { name: "show_sanitation", selector: { boolean: {} } },
+    { name: "show_total_price", selector: { boolean: {} } },
+    { name: "show_liter_price", selector: { boolean: {} } },
+  ] },
   { name: "show_details", selector: { boolean: {} } },
   { name: "show_scale", selector: { boolean: {} } },
   { name: "show_live", selector: { boolean: {} } },
@@ -1650,6 +1680,19 @@ const EAU_LABELS = {
   energy_prices: "Sinon, prendre le prix de l'eau réglé dans le tableau Énergie",
   subscription_price: "Abonnement mensuel TTC (facultatif : ajouté au coût, au prorata ; annuel ÷ 12)",
   days: "Historique affiché",
+  show_subtitle: "Sous-titre sous le titre de la carte",
+  subtitle: "Texte du sous-titre (vide : nom du compteur)",
+  show_status: "État « Eau en cours », « Micro-débit » ou « À l'arrêt » à droite",
+  show_index: "Index (m³)",
+  show_flow: "Débit",
+  show_leak: "État de la fuite (la case seulement : l'alerte reste)",
+  show_night: "Bilan de la nuit (la case seulement : l'alerte reste)",
+  show_temperature: "Température (la case seulement : l'alerte de gel reste)",
+  show_battery: "Pile du capteur (la case seulement : l'alerte reste)",
+  show_price: "Prix du m³ d'eau potable",
+  show_sanitation: "Prix du m³ d'assainissement",
+  show_total_price: "Prix total du m³ (eau potable et assainissement)",
+  show_liter_price: "Prix du litre",
   show_details: "Afficher le détail du jour (eau, assainissement, abonnement, total)",
   show_scale: "Afficher l'échelle des graphiques (valeurs à gauche et lignes horizontales)",
   show_live: "Afficher la section « Compteur » (index, débit, fuite, température, prix)",
