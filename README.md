@@ -55,7 +55,7 @@ Même présentation que la [Carte Gazpar](https://github.com/Marlboro62/gazpar-c
 - **Jours précédents** : les flèches ‹ › (ou un clic sur une barre du graphique) affichent un autre jour ; « Aujourd'hui » revient au jour en cours.
 - **Détail du jour** : eau potable, assainissement, abonnement, total.
 - **Compteur** : index en m³, débit, état de la fuite (masqué tant que le détecteur ne renvoie rien), bilan de la nuit, température, pile, prix du m³ et du litre.
-- **Semaine, mois et année** en m³ jusqu'à hier, avec la projection du mois en cours et la comparaison avec l'an dernier (seulement si les statistiques couvrent presque toute la période).
+- **Semaine, mois et année** en m³ jusqu'à hier (la semaine en cours compte aussi aujourd'hui), avec la projection du mois en cours et la comparaison avec l'an dernier (seulement si les statistiques couvrent presque toute la période).
 - **Graphique** des 7, 14 ou 31 derniers jours.
 - **Sections rabattables** : Compteur, Semaine, mois et année, et Historique se replient d'un clic, avec un résumé sur la ligne du titre.
 
