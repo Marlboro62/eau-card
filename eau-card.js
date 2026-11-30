@@ -17,7 +17,7 @@
  * © 2026 Marlboro62.
  */
 (() => {
-const CARD_VERSION = "0.2.0-beta.1";
+const CARD_VERSION = "0.2.0-beta.2";
 
 /* ------------------------------------------------------------- affichage */
 
@@ -304,7 +304,7 @@ const WHEEL_STYLE = `<style>
 </style>`;
 
 function makeEditor(schema, labels, defaults, colors = []) {
-  const hasDays = schema.some((s) => s.name === "days");
+  const hasDays = schema.some(function has(s) { return s.name === "days" || (s.schema || []).some(has); });
   return class extends HTMLElement {
     setConfig(config) {
       this._config = { ...config };
@@ -710,6 +710,7 @@ const EAU_DEFAULTS = {
   show_live: true,
   show_totals: true,
   show_chart: true,
+  chart_totals: true,
   live_open: true,
   totals_open: true,
   chart_open: true,
@@ -720,6 +721,9 @@ const EAU_DEFAULTS = {
 };
 
 const EAU_STYLE = `<style>
+.plot.tp { container-type: inline-size; margin-top: 14px; }
+.plot .tot { position: absolute; transform: translate(-50%, -100%); margin-top: -2px; display: none; pointer-events: none;
+  font-size: calc(.6rem * var(--fs, 1)); line-height: 1; color: var(--med-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 ha-card.water { --med-water: #3aa7ff; --med-water-shine: #d8efff; }
 ha-card.water.light { --med-water: #1673b8; --med-water-shine: #ffffff; }
 .brand .drop { fill: var(--eau-color, var(--med-water)); } .brand .shine { fill: var(--med-water-shine); opacity: .8; }
@@ -1477,10 +1481,13 @@ class EauCard extends HTMLElement {
       const name = d.date.toLocaleDateString("fr-FR", { weekday: n > 14 ? "narrow" : "short" }).replace(".", "");
       return `<button class="day ${d.i === this._selected ? "on" : ""}" data-i="${d.i}"><span>${name}</span><b>${d.date.getDate()}</b></button>`;
     }).join("");
+    const totals = this._config.chart_totals === false ? "" : `<style>@container (min-width: ${n * 26}px) { .plot .tot { display: block; } }</style>`
+      + chrono.map((d, k) => ((d.l || 0) > 0
+        ? `<span class="tot" style="left:${(k + 0.5) * slot}%;top:${100 - ((d.l || 0) / max) * 100}%">${fmt(d.l, 0)}</span>` : "")).join("");
     return `<section class="chart${scale.gutter ? " scaled" : ""}">
       <div class="chart-h"><span>${n} derniers jours${scale.gutter ? " · L" : ""}</span>
         <span class="legend"><i class="k-wat"></i>Eau</span></div>
-      <div class="plot">${scale.gutter}<svg viewBox="0 0 100 ${H}" preserveAspectRatio="none" role="img" aria-label="Consommation d'eau des ${n} derniers jours">${scale.grid}${bars}</svg></div>
+      <div class="plot${totals ? " tp" : ""}">${scale.gutter}<svg viewBox="0 0 100 ${H}" preserveAspectRatio="none" role="img" aria-label="Consommation d'eau des ${n} derniers jours">${scale.grid}${bars}</svg>${totals}</div>
       <div class="days" style="grid-template-columns:repeat(${n},1fr)">${labels}</div>
     </section>`;
   }
@@ -1585,7 +1592,7 @@ const eauStyle = (c) => {
 
 const PRICE_DOMAINS = ["input_number", "sensor", "number"];
 
-const EAU_SCHEMA = [
+const EAU_FIELDS = [
   { name: "entity", required: true, selector: { entity: { domain: "sensor" } } },
   { name: "title", selector: { text: {} } },
   { name: "meter", selector: { select: { mode: "dropdown", options: [
@@ -1620,22 +1627,19 @@ const EAU_SCHEMA = [
     { value: "14", label: "14 jours" },
     { value: "31", label: "31 jours" },
   ] } } },
-  // bloc dépliable de l'éditeur : un interrupteur par information
-  { type: "expandable", name: "", flatten: true, title: "Informations affichées (afficher / cacher)", schema: [
-    { name: "show_subtitle", selector: { boolean: {} } },
-    { name: "subtitle", selector: { text: {} } },
-    { name: "show_status", selector: { boolean: {} } },
-    { name: "show_index", selector: { boolean: {} } },
-    { name: "show_flow", selector: { boolean: {} } },
-    { name: "show_leak", selector: { boolean: {} } },
-    { name: "show_night", selector: { boolean: {} } },
-    { name: "show_temperature", selector: { boolean: {} } },
-    { name: "show_battery", selector: { boolean: {} } },
-    { name: "show_price", selector: { boolean: {} } },
-    { name: "show_sanitation", selector: { boolean: {} } },
-    { name: "show_total_price", selector: { boolean: {} } },
-    { name: "show_liter_price", selector: { boolean: {} } },
-  ] },
+  { name: "show_subtitle", selector: { boolean: {} } },
+  { name: "subtitle", selector: { text: {} } },
+  { name: "show_status", selector: { boolean: {} } },
+  { name: "show_index", selector: { boolean: {} } },
+  { name: "show_flow", selector: { boolean: {} } },
+  { name: "show_leak", selector: { boolean: {} } },
+  { name: "show_night", selector: { boolean: {} } },
+  { name: "show_temperature", selector: { boolean: {} } },
+  { name: "show_battery", selector: { boolean: {} } },
+  { name: "show_price", selector: { boolean: {} } },
+  { name: "show_sanitation", selector: { boolean: {} } },
+  { name: "show_total_price", selector: { boolean: {} } },
+  { name: "show_liter_price", selector: { boolean: {} } },
   { name: "show_details", selector: { boolean: {} } },
   { name: "show_scale", selector: { boolean: {} } },
   { name: "show_live", selector: { boolean: {} } },
@@ -1643,6 +1647,7 @@ const EAU_SCHEMA = [
   { name: "show_totals", selector: { boolean: {} } },
   { name: "totals_open", selector: { boolean: {} } },
   { name: "show_chart", selector: { boolean: {} } },
+  { name: "chart_totals", selector: { boolean: {} } },
   { name: "chart_open", selector: { boolean: {} } },
   { name: "show_week", selector: { boolean: {} } },
   { name: "tiles_horizontal", selector: { boolean: {} } },
@@ -1653,6 +1658,22 @@ const EAU_SCHEMA = [
   ] } } },
   { name: "font_size", selector: { number: { min: 70, max: 150, step: 5, mode: "slider", unit_of_measurement: "%" } } },
 ];
+
+/** Éditeur rangé dans l'ordre de la carte, par blocs dépliables. */
+const EAU_SCHEMA = [
+  ["Compteur d'eau et capteurs", ["entity", "meter", "pulse_volume", "index_offset", "flow_entity", "flow_min", "leak_entity", "temperature_entity", "battery_entity"], true],
+  ["Apparence", ["theme", "font_size"]],
+  ["En-tête : titre, sous-titre et état", ["title", "show_subtitle", "subtitle", "show_status", "live_minutes"]],
+  ["Alertes : fuite, gel et pile", ["night_check", "night_start", "night_end", "night_min", "frost_temperature", "battery_low"]],
+  ["Jour affiché et heure par heure", ["show_scale", "show_details"]],
+  ["Coûts et prix", ["show_cost", "price", "price_entity", "sanitation_price", "sanitation_price_entity", "energy_prices", "subscription_price"]],
+  ["Compteur", ["show_live", "live_open", "show_index", "show_flow", "show_leak", "show_night", "show_temperature", "show_battery", "show_price", "show_sanitation", "show_total_price", "show_liter_price"]],
+  ["Semaine, mois et année", ["show_totals", "totals_open", "show_week", "tiles_horizontal"]],
+  ["Historique", ["show_chart", "chart_open", "days", "chart_totals"]],
+].map(([title, names, expanded]) => ({
+  type: "expandable", name: "", flatten: true, title, expanded: !!expanded,
+  schema: names.map((n) => EAU_FIELDS.find((f) => f.name === n)).filter(Boolean),
+}));
 
 const EAU_LABELS = {
   entity: "Compteur d'eau cumulé (L ou m³, classe d'état total_increasing ; pas le débit en L/min)",
@@ -1701,6 +1722,7 @@ const EAU_LABELS = {
   totals_open: "Section « Semaine, mois et année » ouverte au départ",
   show_chart: "Afficher la section « Historique » (graphique des derniers jours)",
   chart_open: "Section « Historique » ouverte au départ",
+  chart_totals: "Afficher le total au-dessus des barres quand elles sont assez larges (7 jours sur un téléphone)",
   show_week: "Afficher la semaine en cours et la semaine dernière",
   tiles_horizontal: "Cases en 3 colonnes (avec la semaine)",
   theme: "Couleurs de la carte",
