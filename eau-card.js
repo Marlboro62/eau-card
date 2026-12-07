@@ -17,7 +17,7 @@
  * © 2026 Marlboro62.
  */
 (() => {
-const CARD_VERSION = "0.2.0";
+const CARD_VERSION = "0.2.1-beta.1";
 
 /* ------------------------------------------------------------- affichage */
 
@@ -183,6 +183,15 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-left: 6px; }
 .legend .k-hc { background: var(--med-hc); } .legend .k-hp { background: var(--med-hp); }
 .chart-h { flex-wrap: wrap; row-gap: 4px; }
+/* durée de l'historique choisie sur la carte (7, 14 ou 31 jours) */
+.zl-range-w { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.zl-range { display: inline-flex; border: 1px solid var(--med-line); border-radius: 999px; overflow: hidden; }
+.zl-range button { all: unset; cursor: pointer; padding: 2px 9px; font-size: calc(.74rem * var(--fs, 1)); color: var(--med-muted); line-height: 1.5; }
+.zl-range button + button { border-left: 1px solid var(--med-line); }
+.zl-range button.on { background: var(--med-blue); color: #fff; font-weight: 600; }
+.zl-range button:hover:not(.on) { color: var(--med-text); }
+.zl-range button:focus-visible { outline: 2px solid var(--med-blue); outline-offset: -2px; }
+.zl-range-n { font-style: normal; font-size: calc(.7rem * var(--fs, 1)); }
 .chart-h > span:first-child, .legend .legend-t { white-space: nowrap; }
 .legend .legend-t { margin-right: 2px; }
 .legend i.pair { margin-left: 2px; }
@@ -845,6 +854,14 @@ class EauCard extends HTMLElement {
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
       this.shadowRoot.addEventListener("click", (ev) => {
+        // durée de l'historique choisie sur la carte
+        const range = ev.target.closest("[data-days]");
+        if (range) {
+          this._range = { v: Number(range.dataset.days), cfg: Number(this._config.days) || 14 };
+          try { localStorage.setItem("eau-card:jours", JSON.stringify(this._range)); } catch (e) { /* stockage indisponible */ }
+          this._render(true);
+          return;
+        }
         const fold = ev.target.closest("[data-fold]");
         if (fold) {
           const k = fold.dataset.fold;
@@ -1154,7 +1171,7 @@ class EauCard extends HTMLElement {
     });
     this._all = all;
     if (this._selected >= all.length) this._selected = 0;
-    const shown = all.slice(0, Math.max(1, Math.min(c.days, all.length)));
+    const shown = all.slice(0, Math.max(1, Math.min(this._viewDays(), all.length)));
     const a = this._aggregates(all);
     const night = this._night();
     this._nightInfo = night;
@@ -1485,7 +1502,7 @@ class EauCard extends HTMLElement {
       + chrono.map((d, k) => ((d.l || 0) > 0
         ? `<span class="tot" style="left:${(k + 0.5) * slot}%;top:${100 - ((d.l || 0) / max) * 100}%">${fmt(d.l, 0)}</span>` : "")).join("");
     return `<section class="chart${scale.gutter ? " scaled" : ""}">
-      <div class="chart-h"><span>${n} derniers jours${scale.gutter ? " · L" : ""}</span>
+      <div class="chart-h"><span class="zl-range-w">${this._rangePicker(n)}${scale.gutter ? " · L" : ""}</span>
         <span class="legend"><i class="k-wat"></i>Eau</span></div>
       <div class="plot${totals ? " tp" : ""}">${scale.gutter}<svg viewBox="0 0 100 ${H}" preserveAspectRatio="none" role="img" aria-label="Consommation d'eau des ${n} derniers jours">${scale.grid}${bars}</svg>${totals}</div>
       <div class="days" style="grid-template-columns:repeat(${n},1fr)">${labels}</div>
@@ -1501,6 +1518,23 @@ class EauCard extends HTMLElement {
         <span class="zl-fold-c" aria-hidden="true">›</span><span>${esc(title)}</span>${open ? "" : `<em>${summary}</em>`}
       </button>
     </div>${open ? html : ""}`;
+  }
+
+  /** Durée de l'historique : 7, 14 ou 31 jours, au choix sur la carte. Le choix est retenu par le navigateur
+   *  tant que la durée réglée dans l'éditeur (days) ne change pas ; la changer dans l'éditeur reprend la main. */
+  _viewDays() {
+    const cfg = Number(this._config.days) || 14;
+    if (this._range === undefined) {
+      try { this._range = JSON.parse(localStorage.getItem("eau-card:jours") || "null"); } catch (e) { this._range = null; }
+    }
+    return this._range && this._range.cfg === cfg && [7, 14, 31].includes(this._range.v) ? this._range.v : cfg;
+  }
+
+  _rangePicker(n) {
+    const v = this._viewDays();
+    return `<span class="zl-range" role="group" aria-label="Durée de l'historique">${[7, 14, 31].map((d) =>
+      `<button type="button" data-days="${d}" class="${d === v ? "on" : ""}" aria-pressed="${d === v}" title="${d} derniers jours">${d} j</button>`).join("")}</span>${
+      n < v ? `<em class="zl-range-n">${n} jours connus</em>` : ""}`;
   }
 
   _isOpen(key) {
