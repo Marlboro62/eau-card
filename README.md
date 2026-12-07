@@ -131,6 +131,8 @@ subscription_price: 5.80                                 # abonnement mensuel TT
 | `theme` | `v2` (bleu nuit), `auto` (clair si Home Assistant est en clair), `ha` (thème de Home Assistant) | `v2` |
 | `font_size` | Taille du texte en % | `100` |
 
+La durée de l'historique se choisit aussi **sur la carte**, avec les boutons « 7 j · 14 j · 31 j » de la section « Historique » : le choix est retenu par le navigateur, et changer `days` dans l'éditeur reprend la main.
+
 ## Exemple : Aquaro
 
 Un Aquaro (FlowMonitor d'AquaroTech, remonté par **MQTT**) crée un appareil avec ces entités, toutes nommées `sensor.aquaro_sensor_<numéro>_…` :
