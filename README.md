@@ -181,4 +181,4 @@ Si votre facture donne directement un **prix tout compris au m³** (c'est le cas
 
 ## Licence
 
-MIT, © 2026 Marlboro62.
+AGPL-3.0, © 2026 Marlboro62 (versions publiées avant le 12/12/2026 : MIT).
