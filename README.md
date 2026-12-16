@@ -123,6 +123,7 @@ subscription_price: 5.80                                 # abonnement mensuel TT
 | `show_status` | État « Eau en cours », « Micro-débit » ou « À l'arrêt » à droite | `true` |
 | `show_index`, `show_flow`, `show_leak`, `show_night`, `show_temperature`, `show_battery`, `show_price`, `show_sanitation`, `show_total_price`, `show_liter_price` | Un interrupteur par case de la section « Compteur » ; l'affichage seulement : les calculs et les alertes (fuite, nuit, gel, pile) ne changent pas | `true` |
 | `show_cost`, `show_details`, `show_scale` | Coûts, détail du jour, échelle des graphiques | `true` |
+| `show_period_picker` | Calendrier à côté de la date : choisir un jour ou une période (cette semaine, ce mois-ci, mois dernier, cette année, 7 / 30 / 365 derniers jours, du … au …), avec total, coût, comparaison à la période précédente et graphique jour par jour (ou mois par mois au-delà de 62 jours) | `true` |
 | `chart_totals` | Total au-dessus des barres de l'historique, seulement quand elles sont assez larges (7 jours sur un téléphone) | `true` |
 | `show_live`, `show_totals`, `show_chart` | Afficher les sections « Compteur », « Semaine, mois et année », « Historique » | `true` |
 | `live_open`, `totals_open`, `chart_open` | Sections ouvertes au départ (un clic sur leur titre les rabat, choix retenu par le navigateur) | `true` |
