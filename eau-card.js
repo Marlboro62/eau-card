@@ -17,7 +17,7 @@
  * © 2026 Marlboro62.
  */
 (() => {
-const CARD_VERSION = "0.2.1";
+const CARD_VERSION = "0.3.0";
 
 /* ------------------------------------------------------------- affichage */
 
@@ -526,6 +526,25 @@ ha-card { position: relative; display: block; }
 .zl-btn[disabled] { opacity: .35; cursor: default; }
 .zl-btn.zl-today { font-size: calc(.72rem * var(--fs, 1)); color: var(--med-blue); padding: 0 8px; flex: none; }
 .zl-btn { flex: none; }
+.zl-btn.zl-cal { display: inline-flex; align-items: center; justify-content: center; padding: 0 7px; color: var(--med-blue); }
+.zl-btn.zl-cal svg { width: 16px; height: 16px; fill: currentColor; }
+.zl-btn.zl-cal.on { border-color: var(--med-blue); background: color-mix(in srgb, var(--med-blue) 16%, var(--med-surface)); }
+/* sélecteur de période : par-dessus le haut de la carte, sur toute sa largeur */
+.hero { position: relative; }
+.zl-pick { position: absolute; z-index: 4; left: 8px; right: 8px; top: 52px; padding: 12px; border: 1px solid var(--med-line); border-radius: 12px;
+  background: var(--med-bg); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); display: flex; flex-direction: column; gap: 10px; }
+.zl-pick-p { display: flex; flex-wrap: wrap; gap: 6px; }
+.zl-pick-p button { border: 1px solid var(--med-line); background: var(--med-surface); color: var(--med-text); border-radius: 999px;
+  padding: 4px 10px; font: inherit; font-size: calc(.76rem * var(--fs, 1)); cursor: pointer; }
+.zl-pick-p button:hover, .zl-pick-p button:focus-visible { border-color: var(--med-blue); outline: none; }
+.zl-pick-p button.on { border-color: var(--med-blue); color: var(--med-blue); font-weight: 700; }
+.zl-pick-c { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: calc(.78rem * var(--fs, 1)); color: var(--med-muted); }
+.zl-pick-c label { display: inline-flex; align-items: center; gap: 6px; }
+.zl-pick-c input { font: inherit; color: var(--med-text); background: var(--med-surface); border: 1px solid var(--med-line);
+  border-radius: 8px; padding: 3px 6px; color-scheme: light dark; }
+.zl-pick-c .zl-btn { font-size: calc(.76rem * var(--fs, 1)); }
+.zl-pick-c .zl-ok { color: var(--med-blue); }
+.zl-pick-n { font-size: calc(.7rem * var(--fs, 1)); color: var(--med-muted); }
 .zl-hours svg { height: 90px; }
 .zl-hl { display: flex; justify-content: space-between; font-size: calc(.68rem * var(--fs, 1)); color: var(--med-muted); padding: 2px 2px 0; }
 .zl-wait { font-size: calc(.78rem * var(--fs, 1)); color: var(--med-muted); padding: 10px 2px; }
@@ -715,6 +734,7 @@ const EAU_DEFAULTS = {
   show_liter_price: true,
   show_cost: true,
   show_details: true,
+  show_period_picker: true,
   show_scale: true,
   show_live: true,
   show_totals: true,
@@ -853,7 +873,30 @@ class EauCard extends HTMLElement {
     }
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
+      // sélecteur de période : Échap le ferme, Entrée dans une date l'applique
+      this.shadowRoot.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape" && this._pickOpen) { this._pickOpen = false; this._render(true); this.shadowRoot.querySelector("[data-pick]")?.focus(); return; }
+        if (ev.key === "Enter" && ev.target.closest?.(".zl-pick input")) { ev.preventDefault(); this._setSpan("custom"); }
+      });
       this.shadowRoot.addEventListener("click", (ev) => {
+        // sélecteur de période : ouverture, raccourcis, dates « du … au … »
+        if (ev.target.closest("[data-pick]")) {
+          this._pickOpen = !this._pickOpen;
+          this._render(true);
+          if (this._pickOpen) this.shadowRoot.querySelector(".zl-pick button.on, .zl-pick button")?.focus();
+          return;
+        }
+        const sp = ev.target.closest("[data-span]");
+        if (sp) { this._setSpan(sp.dataset.span); return; }
+        if (ev.target.closest(".zl-pick")) return;
+        // graphique d'une période de plus de 62 jours : clic sur un mois = ce mois
+        const mo = ev.target.closest("[data-mo]");
+        if (mo) {
+          const [y, m] = mo.dataset.mo.split("-").map(Number);
+          this._span = { k: null, from: new Date(y, m - 1, 1), to: new Date(y, m, 0), unit: "month" };
+          this._render(true);
+          return;
+        }
         // durée de l'historique choisie sur la carte
         const range = ev.target.closest("[data-days]");
         if (range) {
@@ -871,7 +914,15 @@ class EauCard extends HTMLElement {
           return;
         }
         const nav = ev.target.closest("[data-nav]");
+        // période affichée : ‹ › passent à la période voisine
+        if (nav && this._span && nav.dataset.nav !== "today") {
+          this._span = this._spanShift(this._span, nav.dataset.nav === "prev" ? -1 : 1);
+          this._render(true);
+          return;
+        }
         if (nav) {
+          this._span = null;
+          this._pickOpen = false;
           const max = Math.max(0, (this._all?.length || 1) - 1);
           const n = nav.dataset.nav;
           this._selected = n === "today" ? 0 : n === "prev" ? Math.min(max, this._selected + 1) : Math.max(0, this._selected - 1);
@@ -881,6 +932,8 @@ class EauCard extends HTMLElement {
         }
         const t = ev.target.closest("[data-i]");
         if (!t) return;
+        // clic sur un jour (y compris dans le graphique d'une période) : retour au jour par jour
+        this._span = null;
         this._selected = Number(t.dataset.i);
         this._render(true);
         this._loadHours();
@@ -1129,6 +1182,8 @@ class EauCard extends HTMLElement {
 
   _render(force) {
     if (!this._config || !this._hass || !this.shadowRoot) return;
+    // sélecteur ouvert : pas de redessin automatique, qui fermerait les champs de date en cours de saisie
+    if (!force && this._pickOpen) return;
     const sig = this._signature();
     if (!force && sig === this._sig) return;
     this._sig = sig;
@@ -1175,14 +1230,16 @@ class EauCard extends HTMLElement {
     const a = this._aggregates(all);
     const night = this._night();
     this._nightInfo = night;
+    if (c.show_period_picker === false) this._span = null;
+    const span = this._span ? this._spanSum(this._span.from, this._span.to) : null;
     const monthName = cap(new Date().toLocaleDateString("fr-FR", { month: "long" }));
     const m3 = (l, digits = 2) => (l === null ? "—" : fmt(l / 1000, digits));
     this.shadowRoot.innerHTML = `${STYLE}${ZL_STYLE}${EAU_STYLE}<ha-card class="${mode}"${style}>
       ${this._header()}
       ${this._alerts(night)}
-      ${this._hero(all[this._selected], all[this._selected + 1])}
-      ${this._hoursChart(all[this._selected])}
-      ${c.show_details !== false ? this._details(all[this._selected]) : ""}
+      ${span ? this._spanHero(span) : this._hero(all[this._selected], all[this._selected + 1])}
+      ${span ? this._spanChart(span) : this._hoursChart(all[this._selected])}
+      ${c.show_details !== false ? this._details(span || all[this._selected]) : ""}
       ${c.show_live === false ? "" : this._live(price, san, night)}
       ${c.show_totals === false ? "" : this._fold("totals", "Semaine, mois et année",
         [a.current_month !== null ? `${monthName} ${m3(a.current_month)} m³` : "",
@@ -1294,12 +1351,8 @@ class EauCard extends HTMLElement {
     const when = day.date.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
     return `<section class="hero">
       <div>
-        <div class="zl-nav">
-          <button class="zl-btn" data-nav="prev" title="Jour précédent" aria-label="Jour précédent"${this._selected >= (this._all?.length || 1) - 1 ? " disabled" : ""}>‹</button>
-          <span class="hero-l" title="${esc(cap(when))}">${esc(cap(day.date.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })))}${live ? " <em>· en cours</em>" : ""}</span>
-          <button class="zl-btn" data-nav="next" title="Jour suivant" aria-label="Jour suivant"${live ? " disabled" : ""}>›</button>
-          ${live ? "" : `<button class="zl-btn zl-today" data-nav="today">Aujourd'hui</button>`}
-        </div>
+        ${this._navBar({ label: cap(day.date.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })), title: cap(when),
+          live, unit: "Jour", noPrev: this._selected >= (this._all?.length || 1) - 1, noNext: live, today: !live })}
         <div class="hero-v">${fmtL(day.l)}<span>L</span></div>
         <div class="eau-alt">${fmt(day.m3, 3)} m³</div>
         ${evo !== null ? `<div class="evo ${evo > 0 ? "up" : "down"}">${evo > 0 ? "+" : ""}${fmt(evo, 1)} % ${live ? "par rapport à hier à la même heure" : "par rapport à la veille"}</div>` : ""}
@@ -1312,6 +1365,183 @@ class EauCard extends HTMLElement {
         ${live && this._hourNow ? `<div class="hero-p">Depuis la dernière heure : ${fmtL(this._hourNow)} L</div>` : ""}
       </div>
     </section>`;
+  }
+
+  /** Barre du haut : ‹ jour ou période › , calendrier (sélecteur de période) et retour à aujourd'hui. */
+  _navBar({ label, title, live, unit, noPrev, noNext, today }) {
+    const pick = this._config.show_period_picker !== false;
+    const e = unit === "Période" || unit === "Semaine" || unit === "Année" ? "e" : "";
+    return `<div class="zl-nav">
+          <button class="zl-btn" data-nav="prev" title="${unit} précédent${e}" aria-label="${unit} précédent${e}"${noPrev ? " disabled" : ""}>‹</button>
+          <span class="hero-l" title="${esc(title)}">${esc(label)}${live ? " <em>· en cours</em>" : ""}</span>
+          <button class="zl-btn" data-nav="next" title="${unit} suivant${e}" aria-label="${unit} suivant${e}"${noNext ? " disabled" : ""}>›</button>
+          ${pick ? `<button class="zl-btn zl-cal${this._pickOpen ? " on" : ""}" data-pick title="Choisir un jour ou une période" aria-label="Choisir un jour ou une période" aria-expanded="${!!this._pickOpen}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14v10zM5 8V6h14v2H5zm2 4h5v5H7v-5z"/></svg></button>` : ""}
+          ${today ? `<button class="zl-btn zl-today" data-nav="today">Aujourd'hui</button>` : ""}
+        </div>${pick && this._pickOpen ? this._picker() : ""}`;
+  }
+
+  /* ------------------------------------------------ période choisie (sélecteur de dates, comme la carte ZLinky) */
+
+  /** Raccourcis du sélecteur. unit : la flèche passe à la semaine, au mois ou à l'année d'avant / d'après ;
+   *  sans unit, à la période de même durée. */
+  _spanPresets() {
+    const t = EAU.dayOf(new Date()), y = t.getFullYear(), m = t.getMonth();
+    const add = (n) => new Date(y, m, t.getDate() + n);
+    const dow = (t.getDay() + 6) % 7;
+    return [
+      { k: "today", label: "Aujourd'hui" },
+      { k: "yesterday", label: "Hier" },
+      { k: "week", label: "Cette semaine", from: add(-dow), to: add(6 - dow), unit: "week" },
+      { k: "month", label: "Ce mois-ci", from: new Date(y, m, 1), to: new Date(y, m + 1, 0), unit: "month" },
+      { k: "lastmonth", label: "Mois dernier", from: new Date(y, m - 1, 1), to: new Date(y, m, 0), unit: "month" },
+      { k: "year", label: "Cette année", from: new Date(y, 0, 1), to: new Date(y, 11, 31), unit: "year" },
+      { k: "lastyear", label: "L'an dernier", from: new Date(y - 1, 0, 1), to: new Date(y - 1, 11, 31), unit: "year" },
+      { k: "7", label: "7 derniers jours", from: add(-6), to: t },
+      { k: "30", label: "30 derniers jours", from: add(-29), to: t },
+      { k: "365", label: "365 derniers jours", from: add(-364), to: t },
+    ];
+  }
+
+  _picker() {
+    const all = this._all || [];
+    const oldest = all.length ? all[all.length - 1].date : EAU.dayOf(new Date());
+    const s = this._span, d = all[this._selected]?.date || EAU.dayOf(new Date());
+    const from = s ? s.from : d, to = s ? s.to : d;
+    const now = EAU.dayOf(new Date());
+    const today = EAU.key(now), min = EAU.key(oldest);
+    const on = (p) => (s ? s.k === p.k : (p.k === "today" && this._selected === 0) || (p.k === "yesterday" && all[this._selected]?.date?.getTime() === now.getTime() - EAU.DAY));
+    return `<div class="zl-pick" role="dialog" aria-label="Choisir un jour ou une période">
+      <div class="zl-pick-p">${this._spanPresets().map((p) => `<button type="button" data-span="${p.k}" class="${on(p) ? "on" : ""}">${esc(p.label)}</button>`).join("")}</div>
+      <div class="zl-pick-c">
+        <label>Du <input type="date" name="from" min="${min}" max="${today}" value="${EAU.key(from)}"></label>
+        <label>au <input type="date" name="to" min="${min}" max="${today}" value="${EAU.key(to > now ? now : to)}"></label>
+        <button type="button" class="zl-btn zl-ok" data-span="custom">Afficher</button>
+        <button type="button" class="zl-btn" data-pick>Fermer</button>
+      </div>
+      <div class="zl-pick-n">Données disponibles depuis le ${oldest.getDate() === 1 ? "1er " : `${oldest.getDate()} `}${esc(oldest.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }))}.</div>
+    </div>`;
+  }
+
+  /** Choix fait dans le sélecteur : un jour (retour au jour par jour) ou une période. */
+  _setSpan(k) {
+    const all = this._all || [];
+    const today = EAU.dayOf(new Date());
+    const dayIdx = (t) => all.findIndex((d) => d.date && d.date.getTime() === t.getTime());
+    let span = null, idx = null;
+    if (k === "today") idx = 0;
+    else if (k === "yesterday") idx = dayIdx(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1));
+    else if (k === "custom") {
+      const read = (n) => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(this.shadowRoot.querySelector(`.zl-pick input[name="${n}"]`)?.value || "");
+        return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+      };
+      let a = read("from"), b = read("to");
+      if (!a || !b) return;
+      if (a > b) [a, b] = [b, a];
+      if (a.getTime() === b.getTime()) idx = dayIdx(a);
+      else span = { k, from: a, to: b, unit: null };
+      if (idx === -1) return;
+    } else {
+      const p = this._spanPresets().find((x) => x.k === k);
+      if (!p) return;
+      span = { k, from: p.from, to: p.to, unit: p.unit || null };
+    }
+    if (idx === -1) idx = 0;
+    this._pickOpen = false;
+    this._span = span;
+    if (!span) this._selected = idx;
+    this._render(true);
+    if (!span) this._loadHours();
+  }
+
+  /** Période voisine : semaine, mois ou année d'avant / d'après, sinon même nombre de jours. */
+  _spanShift(s, dir) {
+    if (s.unit === "month") {
+      const f = new Date(s.from.getFullYear(), s.from.getMonth() + dir, 1);
+      return { ...s, k: null, from: f, to: new Date(f.getFullYear(), f.getMonth() + 1, 0) };
+    }
+    if (s.unit === "year") {
+      const y = s.from.getFullYear() + dir;
+      return { ...s, k: null, from: new Date(y, 0, 1), to: new Date(y, 11, 31) };
+    }
+    const n = Math.round((s.to - s.from) / EAU.DAY) + 1;
+    const at = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + dir * n);
+    return { ...s, k: null, from: at(s.from), to: at(s.to) };
+  }
+
+  /** Somme des jours d'une période : litres, m³, coûts (connus seulement si chaque jour l'est). */
+  _spanSum(from, to) {
+    const a = from.getTime(), b = to.getTime();
+    const days = (this._all || []).filter((d) => d.date && d.date.getTime() >= a && d.date.getTime() <= b);
+    const sum = (k) => (days.some((d) => d[k] !== null && d[k] !== undefined) ? days.reduce((t, d) => t + (d[k] || 0), 0) : null);
+    const known = (k) => days.length > 0 && days.every((d) => (d[k] !== null && d[k] !== undefined) || !d.l);
+    const total = (k) => (known(k) ? days.reduce((t, d) => t + (d[k] || 0), 0) : null);
+    return { date: from, from, to, days, l: sum("l") || 0, m3: sum("m3") || 0, sub: sum("sub"),
+      waterCost: total("waterCost"), sanCost: total("sanCost"), cost: total("cost"), span: true };
+  }
+
+  _spanLabel(s) {
+    if (s.unit === "month") return cap(s.from.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }));
+    if (s.unit === "year") return `Année ${s.from.getFullYear()}`;
+    const o = { day: "numeric", month: "short" };
+    const sameY = s.from.getFullYear() === s.to.getFullYear();
+    return `${s.unit === "week" ? "Semaine du" : "Du"} ${s.from.toLocaleDateString("fr-FR", sameY ? o : { ...o, year: "numeric" })} au ${s.to.toLocaleDateString("fr-FR", { ...o, year: "numeric" })}`;
+  }
+
+  /** Haut de la carte pour une période : total, coût, comparaison avec la période précédente de même durée. */
+  _spanHero(p) {
+    const s = this._span;
+    const today = EAU.dayOf(new Date());
+    const live = s.from <= today && s.to >= today;
+    // période précédente : même durée écoulée (une période en cours se compare à son début équivalent)
+    const prevS = this._spanShift(s, -1);
+    const elapsed = Math.round((Math.min(s.to, today) - s.from) / EAU.DAY);
+    const prevTo = new Date(prevS.from.getFullYear(), prevS.from.getMonth(), prevS.from.getDate() + elapsed);
+    const prev = this._spanSum(prevS.from, prevTo < prevS.to ? prevTo : prevS.to);
+    const evo = prev.l > 0 && prev.days.length ? ((p.l - prev.l) / prev.l) * 100 : null;
+    const all = this._all || [];
+    const oldest = all.length ? all[all.length - 1].date : today;
+    const n = p.days.length;
+    const label = this._spanLabel(s);
+    return `<section class="hero zl-span">
+      <div>
+        ${this._navBar({ label, title: `${label} (${n} jour${n > 1 ? "s" : ""} relevé${n > 1 ? "s" : ""})`, live,
+          unit: s.unit === "month" ? "Mois" : s.unit === "year" ? "Année" : s.unit === "week" ? "Semaine" : "Période",
+          noPrev: s.from <= oldest, noNext: s.to >= today, today: true })}
+        <div class="hero-v">${fmtL(p.l)}<span>L</span></div>
+        <div class="eau-alt">${fmt(p.m3, p.m3 >= 100 ? 1 : 3)} m³</div>
+        ${evo !== null ? `<div class="evo ${evo > 0 ? "up" : "down"}">${evo > 0 ? "+" : ""}${fmt(evo, 1)} % par rapport à la période précédente${live ? " (même durée)" : ""}</div>` : ""}
+        ${n ? `<div class="hero-p">${n} jour${n > 1 ? "s" : ""} · moyenne ${fmtL(p.l / n)} L par jour</div>` : `<div class="hero-p">Aucune donnée sur cette période</div>`}
+        ${prev.days.length ? `<div class="hero-p">Période précédente : ${fmtL(prev.l)} L${prev.cost !== null ? ` · ${euro(prev.cost)}` : ""}</div>` : ""}
+      </div>
+      <div class="hero-r">
+        ${!this._config.show_cost ? "" : p.cost !== null
+          ? `<div class="cost">${euro(p.cost)}</div><div class="cost-l">coût de la période${[p.sanCost ? `assainissement ${euro(p.sanCost)}` : "", p.sub ? `abonnement ${euro(p.sub)}` : ""].filter(Boolean).map((x, k) => (k ? ` et ${x}` : `, dont ${x}`)).join("")}</div>`
+          : `<div class="cost none">—</div><div class="cost-l">${n ? "coût inconnu pour certains jours" : "aucun jour relevé"}</div>`}
+      </div>
+    </section>`;
+  }
+
+  /** Graphique de la période : une barre par jour (jusqu'à 62 jours, clic = ce jour), sinon une par mois (clic = ce mois). */
+  _spanChart(p) {
+    if (!p.days.length) return "";
+    if (p.days.length <= 62) {
+      return this._chart(p.days, { head: "Jour par jour", index: (d) => (this._all || []).indexOf(d) });
+    }
+    const byMonth = new Map();
+    for (const d of p.days) {
+      const k = `${d.date.getFullYear()}-${d.date.getMonth()}`;
+      if (!byMonth.has(k)) byMonth.set(k, []);
+      byMonth.get(k).push(d);
+    }
+    const months = [...byMonth.values()].map((ds) => {
+      const f = ds[0].date;
+      const m = this._spanSum(new Date(f.getFullYear(), f.getMonth(), 1), new Date(f.getFullYear(), f.getMonth() + 1, 0));
+      m.date = new Date(f.getFullYear(), f.getMonth(), 1);
+      return m;
+    });
+    // jours du plus récent au plus ancien : les mois aussi, comme le graphique les attend
+    return this._chart(months, { head: "Mois par mois", months: true });
   }
 
   /** Détail du jour : eau potable, assainissement, abonnement, total. */
@@ -1481,28 +1711,35 @@ class EauCard extends HTMLElement {
 
   /* ---------------------------------------------------------- graphique */
 
-  _chart(days) {
-    const chrono = days.map((d, i) => ({ ...d, i })).reverse();
+  /** opts : head (titre à la place du choix de durée), index (rang du jour dans tout l'historique), months (une barre par mois). */
+  _chart(days, opts = {}) {
+    const idx = opts.index || ((_d, i) => i);
+    const chrono = days.map((d, i) => ({ ...d, i: opts.months ? -1 : idx(d, i) })).reverse();
     const n = chrono.length;
     const scale = chartScale(Math.max(0, ...chrono.map((d) => d.l || 0)), this._config.show_scale !== false, 10);
     const max = scale.top;
     const H = 100, slot = 100 / n, w = slot * 0.62;
     const bars = chrono.map((d, k) => {
       const x = k * slot + (slot - w) / 2;
-      const sel = d.i === this._selected ? `<rect class="sel" x="${k * slot}" y="0" width="${slot}" height="${H}"/>` : "";
+      const sel = !this._span && d.i === this._selected ? `<rect class="sel" x="${k * slot}" y="0" width="${slot}" height="${H}"/>` : "";
       const h = d.l ? (d.l / max) * H : 0;
       const body = h ? `<rect class="wat" x="${x}" y="${H - h}" width="${w}" height="${h}"><title>${fmtL(d.l)} L${d.cost !== null && d.cost !== undefined ? ` · ${euro(d.cost)}` : ""}${d.today ? " (en cours)" : ""}</title></rect>` : "";
-      return `${sel}${body}<rect class="hit" data-i="${d.i}" x="${k * slot}" y="0" width="${slot}" height="${H}"/>`;
+      const hit = opts.months ? `data-mo="${d.date.getFullYear()}-${d.date.getMonth() + 1}"` : `data-i="${d.i}"`;
+      return `${sel}${body}<rect class="hit" ${hit} x="${k * slot}" y="0" width="${slot}" height="${H}"/>`;
     }).join("");
     const labels = chrono.map((d) => {
+      if (opts.months) {
+        const mn = d.date.toLocaleDateString("fr-FR", { month: "short" }).replace(".", "");
+        return `<button class="day" data-mo="${d.date.getFullYear()}-${d.date.getMonth() + 1}"><span>${mn}</span><b>${String(d.date.getFullYear()).slice(2)}</b></button>`;
+      }
       const name = d.date.toLocaleDateString("fr-FR", { weekday: n > 14 ? "narrow" : "short" }).replace(".", "");
-      return `<button class="day ${d.i === this._selected ? "on" : ""}" data-i="${d.i}"><span>${name}</span><b>${d.date.getDate()}</b></button>`;
+      return `<button class="day ${!this._span && d.i === this._selected ? "on" : ""}" data-i="${d.i}"><span>${name}</span><b>${d.date.getDate()}</b></button>`;
     }).join("");
     const totals = this._config.chart_totals === false ? "" : `<style>@container (min-width: ${n * 26}px) { .plot .tot { display: block; } }</style>`
       + chrono.map((d, k) => ((d.l || 0) > 0
         ? `<span class="tot" style="left:${(k + 0.5) * slot}%;top:${100 - ((d.l || 0) / max) * 100}%">${fmt(d.l, 0)}</span>` : "")).join("");
     return `<section class="chart${scale.gutter ? " scaled" : ""}">
-      <div class="chart-h"><span class="zl-range-w">${this._rangePicker(n)}${scale.gutter ? " · L" : ""}</span>
+      <div class="chart-h"><span class="zl-range-w">${opts.head ? esc(opts.head) : this._rangePicker(n)}${scale.gutter ? " · L" : ""}</span>
         <span class="legend"><i class="k-wat"></i>Eau</span></div>
       <div class="plot${totals ? " tp" : ""}">${scale.gutter}<svg viewBox="0 0 100 ${H}" preserveAspectRatio="none" role="img" aria-label="Consommation d'eau des ${n} derniers jours">${scale.grid}${bars}</svg>${totals}</div>
       <div class="days" style="grid-template-columns:repeat(${n},1fr)">${labels}</div>
@@ -1675,6 +1912,7 @@ const EAU_FIELDS = [
   { name: "show_total_price", selector: { boolean: {} } },
   { name: "show_liter_price", selector: { boolean: {} } },
   { name: "show_details", selector: { boolean: {} } },
+  { name: "show_period_picker", selector: { boolean: {} } },
   { name: "show_scale", selector: { boolean: {} } },
   { name: "show_live", selector: { boolean: {} } },
   { name: "live_open", selector: { boolean: {} } },
@@ -1699,7 +1937,7 @@ const EAU_SCHEMA = [
   ["Apparence", ["theme", "font_size"]],
   ["En-tête : titre, sous-titre et état", ["title", "show_subtitle", "subtitle", "show_status", "live_minutes"]],
   ["Alertes : fuite, gel et pile", ["night_check", "night_start", "night_end", "night_min", "frost_temperature", "battery_low"]],
-  ["Jour affiché et heure par heure", ["show_scale", "show_details"]],
+  ["Jour affiché et heure par heure", ["show_period_picker", "show_scale", "show_details"]],
   ["Coûts et prix", ["show_cost", "price", "price_entity", "sanitation_price", "sanitation_price_entity", "energy_prices", "subscription_price"]],
   ["Compteur", ["show_live", "live_open", "show_index", "show_flow", "show_leak", "show_night", "show_temperature", "show_battery", "show_price", "show_sanitation", "show_total_price", "show_liter_price"]],
   ["Semaine, mois et année", ["show_totals", "totals_open", "show_week", "tiles_horizontal"]],
@@ -1749,6 +1987,7 @@ const EAU_LABELS = {
   show_total_price: "Prix total du m³ (eau potable et assainissement)",
   show_liter_price: "Prix du litre",
   show_details: "Afficher le détail du jour (eau, assainissement, abonnement, total)",
+  show_period_picker: "Afficher le calendrier pour choisir un jour ou une période (semaine, mois, année, du … au …) : total et coût de la période",
   show_scale: "Afficher l'échelle des graphiques (valeurs à gauche et lignes horizontales)",
   show_live: "Afficher la section « Compteur » (index, débit, fuite, température, prix)",
   live_open: "Section « Compteur » ouverte au départ (rabattable d'un clic sur la carte)",
