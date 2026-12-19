@@ -12,12 +12,13 @@
  * leak_entity: sensor.<fuite>       (facultatif : alerte de fuite)
  * price: 2.20                       (€ par m³ d'eau potable, ou price_entity: input_number.…)
  * sanitation_price: 1.90            (€ par m³ d'assainissement, ou sanitation_price_entity)
+ * currency: CHF                     (symbole de la monnaie, € par défaut)
  * subscription_price: 5.50          (abonnement en € par mois)
  *
  * © 2026 Marlboro62.
  */
 (() => {
-const CARD_VERSION = "0.3.0";
+const CARD_VERSION = "0.4.0";
 
 /* ------------------------------------------------------------- affichage */
 
@@ -26,10 +27,8 @@ const fmt = (n, digits = 1) =>
     ? "—"
     : Number(n).toLocaleString("fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
-const euro = (n) =>
-  n === null || n === undefined
-    ? "—"
-    : Number(n).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
+/** Symbole de la monnaie choisi dans la carte (texte libre, 5 caractères au plus) ; € par défaut. */
+const currencyOf = (c) => Array.from(String(c?.currency ?? "").trim()).slice(0, 5).join("").trim() || "€";
 
 /** Échelle d'un graphique en barres : pas « rond » (1, 2, 2,5 ou 5 × 10ⁿ) donnant 3 ou 4 graduations,
  *  haut de l'échelle arrondi au pas. Sans échelle (show_scale: false), le haut reste juste au-dessus
@@ -312,7 +311,7 @@ const WHEEL_STYLE = `<style>
 .med-small .med-color-r button { padding: 6px 8px; }
 </style>`;
 
-function makeEditor(schema, labels, defaults, colors = []) {
+function makeEditor(schema, labels, defaults, colors = [], schemaFor = () => schema) {
   const hasDays = schema.some(function has(s) { return s.name === "days" || (s.schema || []).some(has); });
   return class extends HTMLElement {
     setConfig(config) {
@@ -345,7 +344,7 @@ function makeEditor(schema, labels, defaults, colors = []) {
         this.appendChild(this._form);
       }
       this._form.hass = this._hass;
-      this._form.schema = schema;
+      this._form.schema = schemaFor(this._config);
       this._form.data = hasDays
         ? { ...defaults, ...this._config, days: String(this._config.days || defaults.days) }
         : { ...defaults, ...this._config };
@@ -710,6 +709,7 @@ const EAU_DEFAULTS = {
   price_entity: "",
   sanitation_price: null,
   sanitation_price_entity: "",
+  currency: "€",
   energy_prices: true,
   subscription_price: null,
   night_check: true,
@@ -1047,7 +1047,17 @@ class EauCard extends HTMLElement {
       + ids.map((id) => this._state(id)?.last_updated || "-").join("|");
   }
 
-  /** Prix d'un m³ : saisi dans la carte, sinon lu dans une entité (€/L si son unité le dit). */
+  /** Symbole de la monnaie, échappé pour le HTML. */
+  get _cur() {
+    return esc(currencyOf(this._config));
+  }
+
+  /** Montant avec deux décimales et le symbole de la monnaie. */
+  _money(n) {
+    return n === null || n === undefined ? "—" : `${fmt(n, 2)}\u00a0${this._cur}`;
+  }
+
+  /** Prix d'un m³ : saisi dans la carte, sinon lu dans une entité (prix au litre si son unité le dit). */
   _priceOf(fixedValue, entityId) {
     const fixed = positivePrice(fixedValue);
     if (fixed !== null) return { value: fixed, src: "saisi dans la carte" };
@@ -1058,7 +1068,7 @@ class EauCard extends HTMLElement {
     return { value: perLiter ? v * 1000 : v, src: `lu dans ${entityId}` };
   }
 
-  /** Prix de l'eau potable (€/m³) : carte, entité, sinon prix de l'eau du tableau Énergie. */
+  /** Prix de l'eau potable (au m³) : carte, entité, sinon prix de l'eau du tableau Énergie. */
   _price() {
     const c = this._config;
     const own = this._priceOf(c.price, c.price_entity);
@@ -1356,11 +1366,11 @@ class EauCard extends HTMLElement {
         <div class="hero-v">${fmtL(day.l)}<span>L</span></div>
         <div class="eau-alt">${fmt(day.m3, 3)} m³</div>
         ${evo !== null ? `<div class="evo ${evo > 0 ? "up" : "down"}">${evo > 0 ? "+" : ""}${fmt(evo, 1)} % ${live ? "par rapport à hier à la même heure" : "par rapport à la veille"}</div>` : ""}
-        ${prev ? `<div class="hero-p">${live ? "Hier" : "Veille"} : ${fmtL(prev.l)} L${prev.cost !== null && prev.cost !== undefined ? ` · ${euro(prev.cost)}` : ""}</div>` : ""}
+        ${prev ? `<div class="hero-p">${live ? "Hier" : "Veille"} : ${fmtL(prev.l)} L${prev.cost !== null && prev.cost !== undefined ? ` · ${this._money(prev.cost)}` : ""}</div>` : ""}
       </div>
       <div class="hero-r">
         ${!this._config.show_cost ? "" : day.cost !== null && day.cost !== undefined
-          ? `<div class="cost">${euro(day.cost)}</div><div class="cost-l">${live ? "coût depuis minuit" : "coût de la journée"}${[day.sanCost ? `assainissement ${euro(day.sanCost)}` : "", day.sub ? `abonnement ${euro(day.sub)}` : ""].filter(Boolean).map((x, k) => (k ? ` et ${x}` : `, dont ${x}`)).join("")}</div>`
+          ? `<div class="cost">${this._money(day.cost)}</div><div class="cost-l">${live ? "coût depuis minuit" : "coût de la journée"}${[day.sanCost ? `assainissement ${this._money(day.sanCost)}` : "", day.sub ? `abonnement ${this._money(day.sub)}` : ""].filter(Boolean).map((x, k) => (k ? ` et ${x}` : `, dont ${x}`)).join("")}</div>`
           : `<div class="cost none">—</div><div class="cost-l">prix du m³ introuvable (carte, entité ou tableau Énergie)</div>`}
         ${live && this._hourNow ? `<div class="hero-p">Depuis la dernière heure : ${fmtL(this._hourNow)} L</div>` : ""}
       </div>
@@ -1512,11 +1522,11 @@ class EauCard extends HTMLElement {
         <div class="eau-alt">${fmt(p.m3, p.m3 >= 100 ? 1 : 3)} m³</div>
         ${evo !== null ? `<div class="evo ${evo > 0 ? "up" : "down"}">${evo > 0 ? "+" : ""}${fmt(evo, 1)} % par rapport à la période précédente${live ? " (même durée)" : ""}</div>` : ""}
         ${n ? `<div class="hero-p">${n} jour${n > 1 ? "s" : ""} · moyenne ${fmtL(p.l / n)} L par jour</div>` : `<div class="hero-p">Aucune donnée sur cette période</div>`}
-        ${prev.days.length ? `<div class="hero-p">Période précédente : ${fmtL(prev.l)} L${prev.cost !== null ? ` · ${euro(prev.cost)}` : ""}</div>` : ""}
+        ${prev.days.length ? `<div class="hero-p">Période précédente : ${fmtL(prev.l)} L${prev.cost !== null ? ` · ${this._money(prev.cost)}` : ""}</div>` : ""}
       </div>
       <div class="hero-r">
         ${!this._config.show_cost ? "" : p.cost !== null
-          ? `<div class="cost">${euro(p.cost)}</div><div class="cost-l">coût de la période${[p.sanCost ? `assainissement ${euro(p.sanCost)}` : "", p.sub ? `abonnement ${euro(p.sub)}` : ""].filter(Boolean).map((x, k) => (k ? ` et ${x}` : `, dont ${x}`)).join("")}</div>`
+          ? `<div class="cost">${this._money(p.cost)}</div><div class="cost-l">coût de la période${[p.sanCost ? `assainissement ${this._money(p.sanCost)}` : "", p.sub ? `abonnement ${this._money(p.sub)}` : ""].filter(Boolean).map((x, k) => (k ? ` et ${x}` : `, dont ${x}`)).join("")}</div>`
           : `<div class="cost none">—</div><div class="cost-l">${n ? "coût inconnu pour certains jours" : "aucun jour relevé"}</div>`}
       </div>
     </section>`;
@@ -1548,15 +1558,15 @@ class EauCard extends HTMLElement {
   _details(day) {
     if (!day || (!this._config.show_cost && !day.sub)) return "";
     const p = this._priceInfo, s = this._sanInfo;
-    const rows = [`<tr><td><i class="zl-sw k-wat"></i>${s ? "Eau potable" : "Eau"}${p ? ` · ${fmt(p.value, 4)} €/m³` : ""}</td>
-      <td>${fmtL(day.l)} L</td><td>${day.waterCost !== null ? euro(day.waterCost) : "—"}</td></tr>`];
-    if (s) rows.push(`<tr><td><i class="zl-sw k-san"></i>Assainissement · ${fmt(s.value, 4)} €/m³</td><td>${fmtL(day.l)} L</td><td>${euro(day.sanCost)}</td></tr>`);
-    if (day.sub) rows.push(`<tr><td><i class="zl-sw zl-sub"></i>Abonnement${day.today ? " (au prorata de l'heure)" : ""}</td><td>—</td><td>${euro(day.sub)}</td></tr>`);
+    const rows = [`<tr><td><i class="zl-sw k-wat"></i>${s ? "Eau potable" : "Eau"}${p ? ` · ${fmt(p.value, 4)} ${this._cur}/m³` : ""}</td>
+      <td>${fmtL(day.l)} L</td><td>${day.waterCost !== null ? this._money(day.waterCost) : "—"}</td></tr>`];
+    if (s) rows.push(`<tr><td><i class="zl-sw k-san"></i>Assainissement · ${fmt(s.value, 4)} ${this._cur}/m³</td><td>${fmtL(day.l)} L</td><td>${this._money(day.sanCost)}</td></tr>`);
+    if (day.sub) rows.push(`<tr><td><i class="zl-sw zl-sub"></i>Abonnement${day.today ? " (au prorata de l'heure)" : ""}</td><td>—</td><td>${this._money(day.sub)}</td></tr>`);
     return `<section class="zl-det">
       <table>
         <thead><tr><th>Poste</th><th>Volume</th><th>Coût</th></tr></thead>
         <tbody>${rows.join("")}</tbody>
-        <tfoot><tr><td>Total</td><td>${fmtL(day.l)} L</td><td>${day.cost !== null && day.cost !== undefined ? euro(day.cost) : "—"}</td></tr></tfoot>
+        <tfoot><tr><td>Total</td><td>${fmtL(day.l)} L</td><td>${day.cost !== null && day.cost !== undefined ? this._money(day.cost) : "—"}</td></tr></tfoot>
       </table>
     </section>`;
   }
@@ -1649,10 +1659,10 @@ class EauCard extends HTMLElement {
     if (c.show_temperature !== false && t !== null) chips.push(chip("Température", `${fmt(t, 1)} °C`, t <= this._frost() ? "k-cold" : "", c.temperature_entity));
     const bat = this._battery();
     if (c.show_battery !== false && bat !== null) chips.push(chip("Pile", `${fmt(bat, 0)} %`, bat <= this._batteryLow() ? "k-warn" : "", c.battery_entity));
-    if (c.show_price !== false && price) chips.push(chip(san ? "Eau potable" : "Prix", `${fmt(price.value, 4)} €/m³`, "", `Prix ${price.src}`));
-    if (c.show_sanitation !== false && san) chips.push(chip("Assainissement", `${fmt(san.value, 4)} €/m³`, "", `Prix ${san.src}`));
-    if (c.show_total_price !== false && price && san) chips.push(chip("Total", `${fmt(price.value + san.value, 4)} €/m³`, "", "Eau potable + assainissement"));
-    if (c.show_liter_price !== false && (price || san)) chips.push(chip("Prix du litre", `${fmt(((price?.value || 0) + (san?.value || 0)) / 1000, 5)} €`, "", "Prix du m³ ÷ 1 000"));
+    if (c.show_price !== false && price) chips.push(chip(san ? "Eau potable" : "Prix", `${fmt(price.value, 4)} ${this._cur}/m³`, "", `Prix ${price.src}`));
+    if (c.show_sanitation !== false && san) chips.push(chip("Assainissement", `${fmt(san.value, 4)} ${this._cur}/m³`, "", `Prix ${san.src}`));
+    if (c.show_total_price !== false && price && san) chips.push(chip("Total", `${fmt(price.value + san.value, 4)} ${this._cur}/m³`, "", "Eau potable + assainissement"));
+    if (c.show_liter_price !== false && (price || san)) chips.push(chip("Prix du litre", `${fmt(((price?.value || 0) + (san?.value || 0)) / 1000, 5)} ${this._cur}`, "", "Prix du m³ ÷ 1 000"));
     if (!chips.length) return "";
     const open = this._isOpen("live");
     const summary = [c.show_index !== false && idx !== null ? `Index ${fmt(idx, 3)} m³` : "", leak === "leak" ? "fuite !" : ""].filter(Boolean).join(" · ");
@@ -1723,7 +1733,7 @@ class EauCard extends HTMLElement {
       const x = k * slot + (slot - w) / 2;
       const sel = !this._span && d.i === this._selected ? `<rect class="sel" x="${k * slot}" y="0" width="${slot}" height="${H}"/>` : "";
       const h = d.l ? (d.l / max) * H : 0;
-      const body = h ? `<rect class="wat" x="${x}" y="${H - h}" width="${w}" height="${h}"><title>${fmtL(d.l)} L${d.cost !== null && d.cost !== undefined ? ` · ${euro(d.cost)}` : ""}${d.today ? " (en cours)" : ""}</title></rect>` : "";
+      const body = h ? `<rect class="wat" x="${x}" y="${H - h}" width="${w}" height="${h}"><title>${fmtL(d.l)} L${d.cost !== null && d.cost !== undefined ? ` · ${this._money(d.cost)}` : ""}${d.today ? " (en cours)" : ""}</title></rect>` : "";
       const hit = opts.months ? `data-mo="${d.date.getFullYear()}-${d.date.getMonth() + 1}"` : `data-i="${d.i}"`;
       return `${sel}${body}<rect class="hit" ${hit} x="${k * slot}" y="0" width="${slot}" height="${H}"/>`;
     }).join("");
@@ -1823,14 +1833,15 @@ class EauCard extends HTMLElement {
       bits.push(`La pile <code>${esc(c.battery_entity)}</code> est en « ${esc(EAU.unit(batSt))} » : la carte attend un pourcentage (%).`);
     }
     if (c.night_check !== false && !this._nightRange()) bits.push("Surveillance de nuit ignorée : l'heure de début doit être avant l'heure de fin (par exemple de 1 h à 5 h).");
-    if (c.show_cost) {
+    // ordres de grandeur en euros : sans objet dans une autre monnaie
+    if (c.show_cost && currencyOf(c) === "€") {
       for (const [p, name] of [[this._priceInfo, "de l'eau"], [this._sanInfo, "de l'assainissement"]]) {
         if (!p) continue;
         if (p.value < 0.1) bits.push(`Prix ${name} de ${fmt(p.value, 5)} €/m³ très bas : est-ce un prix au litre ? Le m³ coûte en général 1 à 4 € (× 1 000 pour passer du litre au m³).`);
         else if (p.value > 20) bits.push(`Prix ${name} de ${fmt(p.value, 2)} €/m³ très élevé : le m³ coûte en général 1 à 4 €. Vérifiez l'unité.`);
       }
       if (this._subscription !== null && this._subscription > 60) {
-        bits.push(`Abonnement de ${euro(this._subscription)} par mois : est-ce un montant annuel ou semestriel ? La carte attend un montant <b>mensuel</b> (annuel ÷ 12).`);
+        bits.push(`Abonnement de ${this._money(this._subscription)} par mois : est-ce un montant annuel ou semestriel ? La carte attend un montant <b>mensuel</b> (annuel ÷ 12).`);
       }
     }
     return bits.length ? `<div class="eau-warn">${bits.join("<br>")}</div>` : "";
@@ -1839,9 +1850,9 @@ class EauCard extends HTMLElement {
   _footer(price, san) {
     const bits = ["Compteur d'eau en direct (statistiques Home Assistant)"];
     if (this._config.show_cost) {
-      const abo = this._subscription ? `abonnement compris (${euro(this._subscription)}/mois)` : "hors abonnement";
+      const abo = this._subscription ? `abonnement compris (${this._money(this._subscription)}/mois)` : "hors abonnement";
       if (price || san) {
-        const parts = [price ? `eau ${fmt(price.value, 4)} €/m³ ${price.src}` : "", san ? `assainissement ${fmt(san.value, 4)} €/m³` : ""].filter(Boolean).join(", ");
+        const parts = [price ? `eau ${fmt(price.value, 4)} ${this._cur}/m³ ${price.src}` : "", san ? `assainissement ${fmt(san.value, 4)} ${this._cur}/m³` : ""].filter(Boolean).join(", ");
         bits.push(`coûts estimés ${abo}, ${parts}`);
       } else bits.push("prix du m³ introuvable, coûts masqués");
     }
@@ -1887,6 +1898,7 @@ const EAU_FIELDS = [
   { name: "battery_entity", selector: { entity: { domain: "sensor" } } },
   { name: "battery_low", selector: { number: { min: 1, max: 99, step: 1, mode: "box", unit_of_measurement: "%" } } },
   { name: "show_cost", selector: { boolean: {} } },
+  { name: "currency", selector: { text: {} } },
   { name: "price", selector: { number: { min: 0, max: 20, step: 0.0001, mode: "box", unit_of_measurement: "€/m³" } } },
   { name: "price_entity", selector: { entity: { domain: PRICE_DOMAINS } } },
   { name: "sanitation_price", selector: { number: { min: 0, max: 20, step: 0.0001, mode: "box", unit_of_measurement: "€/m³" } } },
@@ -1938,7 +1950,7 @@ const EAU_SCHEMA = [
   ["En-tête : titre, sous-titre et état", ["title", "show_subtitle", "subtitle", "show_status", "live_minutes"]],
   ["Alertes : fuite, gel et pile", ["night_check", "night_start", "night_end", "night_min", "frost_temperature", "battery_low"]],
   ["Jour affiché et heure par heure", ["show_period_picker", "show_scale", "show_details"]],
-  ["Coûts et prix", ["show_cost", "price", "price_entity", "sanitation_price", "sanitation_price_entity", "energy_prices", "subscription_price"]],
+  ["Coûts et prix", ["show_cost", "currency", "price", "price_entity", "sanitation_price", "sanitation_price_entity", "energy_prices", "subscription_price"]],
   ["Compteur", ["show_live", "live_open", "show_index", "show_flow", "show_leak", "show_night", "show_temperature", "show_battery", "show_price", "show_sanitation", "show_total_price", "show_liter_price"]],
   ["Semaine, mois et année", ["show_totals", "totals_open", "show_week", "tiles_horizontal"]],
   ["Historique", ["show_chart", "chart_open", "days", "chart_totals"]],
@@ -1946,6 +1958,18 @@ const EAU_SCHEMA = [
   type: "expandable", name: "", flatten: true, title, expanded: !!expanded,
   schema: names.map((n) => EAU_FIELDS.find((f) => f.name === n)).filter(Boolean),
 }));
+
+/** Même formulaire dans une autre monnaie : symbole dans les champs de prix, sans le plafond pensé pour l'euro. */
+const eauSchemaFor = (config) => {
+  const cur = currencyOf(config);
+  if (cur === "€") return EAU_SCHEMA;
+  return EAU_SCHEMA.map((block) => ({ ...block, schema: block.schema.map((f) => {
+    const n = f.selector?.number;
+    return n?.unit_of_measurement?.startsWith("€/")
+      ? { ...f, selector: { number: { ...n, max: 1000000, unit_of_measurement: n.unit_of_measurement.replace("€", () => cur) } } }
+      : f;
+  }) }));
+};
 
 const EAU_LABELS = {
   entity: "Compteur d'eau cumulé (L ou m³, classe d'état total_increasing ; pas le débit en L/min)",
@@ -1966,8 +1990,9 @@ const EAU_LABELS = {
   battery_entity: "Pile du capteur, en % (facultatif : alerte de pile faible)",
   battery_low: "Alerte de pile faible à partir de … %",
   show_cost: "Afficher les coûts estimés",
+  currency: "Symbole de la monnaie (€ par défaut ; 5 caractères au plus : CHF, $, £… ; le symbole seulement, les montants ne sont pas convertis)",
   price: "Prix du m³ d'eau potable TTC (facultatif : passe avant l'entité et le tableau Énergie)",
-  price_entity: "…ou entité du prix (input_number en €/m³, ou €/L si son unité le dit)",
+  price_entity: "…ou entité du prix (input_number au m³, ou au litre si son unité le dit, par exemple €/L)",
   sanitation_price: "Prix du m³ d'assainissement TTC (facultatif, ajouté au coût et détaillé à part)",
   sanitation_price_entity: "…ou entité du prix de l'assainissement",
   energy_prices: "Sinon, prendre le prix de l'eau réglé dans le tableau Énergie",
@@ -2004,7 +2029,7 @@ const EAU_LABELS = {
 
 const EAU_COLORS = [{ key: "water_color", label: "Couleur des barres", def: "#3aa7ff" }];
 
-const EauCardEditor = makeEditor(EAU_SCHEMA, EAU_LABELS, EAU_DEFAULTS, EAU_COLORS);
+const EauCardEditor = makeEditor(EAU_SCHEMA, EAU_LABELS, EAU_DEFAULTS, EAU_COLORS, eauSchemaFor);
 
 /* ---------------------------------------------------------- enregistrement */
 

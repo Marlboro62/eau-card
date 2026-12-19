@@ -112,6 +112,7 @@ subscription_price: 5.80                                 # abonnement mensuel TT
 | `frost_temperature` | Alerte de gel à partir de … °C | `3` |
 | `battery_entity` | Pile du capteur, en % (alerte de pile faible) | — |
 | `battery_low` | Alerte de pile faible à partir de … % | `20` |
+| `currency` | Symbole de la monnaie, texte libre de 5 caractères au plus (`CHF`, `$`, `£`…). Le symbole seulement : les montants ne sont pas convertis, saisissez les prix dans cette monnaie | `€` |
 | `price` | Prix du m³ d'**eau potable** TTC, en €/m³ : passe avant les deux suivants | — |
 | `price_entity` | …ou entité du prix (`input_number` en €/m³, ou en €/L si son unité le dit) | — |
 | `energy_prices` | Sinon, prendre le prix de l'eau réglé dans le **tableau Énergie** | `true` |
