@@ -31,7 +31,6 @@
 # Carte Eau
 
 [![Release](https://img.shields.io/github/v/release/Marlboro62/eau-card)](https://github.com/Marlboro62/eau-card/releases)
-[![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://hacs.xyz/)
 [![Marketplace Default](https://img.shields.io/badge/Marketplace-Default-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace/)
 [![Licence](https://img.shields.io/github/license/Marlboro62/eau-card)](LICENSE)
 [![Home Assistant 2024.1+](https://img.shields.io/badge/Home%20Assistant-2024.1%2B-41BDF5.svg)](https://www.home-assistant.io/)
@@ -67,17 +66,15 @@ Même présentation que la [Carte Gazpar](https://github.com/Marlboro62/gazpar-c
 
 ## Installation
 
-### Avec HACS
+### Avec le Marketplace
 
-La carte fait partie du catalogue par défaut de HACS.
+La carte fait partie du catalogue par défaut du Marketplace.
 
-[![Ouvrir dans HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Marlboro62&repository=eau-card&category=plugin)
+[![Ouvrir dans Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Marlboro62&repository=eau-card&category=plugin)
 
-1. Ouvrez **HACS** et cherchez **Carte Eau** (ou cliquez sur le bouton ci-dessus).
+1. Ouvrez **Paramètres › Marketplace** (appelé HACS avant la version 2026.11) et cherchez **Carte Eau** (ou cliquez sur le bouton ci-dessus).
 2. Installez-la, puis rechargez la page (**Ctrl+F5**).
 3. Ajoutez la carte **Carte Eau** à un tableau de bord : la carte propose le compteur d'eau qu'elle trouve (s'il y en a plusieurs, celui qui affiche le plus gros volume : le compteur général plutôt que celui de l'arrosage), puis le débit, le détecteur de fuite, la température et la pile du **même appareil**.
-
-Si la carte n'apparaît pas encore dans la recherche, ajoutez-la comme dépôt personnalisé : menu ⋮ › **Dépôts personnalisés**, adresse `https://github.com/Marlboro62/eau-card`, catégorie **Tableau de bord** (Lovelace).
 
 ### Manuellement
 
