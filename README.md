@@ -46,6 +46,12 @@ Même présentation que la [Carte Gazpar](https://github.com/Marlboro62/gazpar-c
 
 **🎮 [Essayer la démo en ligne](https://marlboro62.github.io/eau-card/docs/demo.html)** : la vraie carte avec des données inventées, sans Home Assistant ni compteur (compteur en litres, en m³ ou en impulsions, fuite, gel, thème clair ou sombre).
 
+| Compteur d'eau | Fuite signalée |
+| --- | --- |
+| <img src="https://raw.githubusercontent.com/Marlboro62/eau-card/main/images/carte-demo.png" alt="Compteur d'eau" width="300"> | <img src="https://raw.githubusercontent.com/Marlboro62/eau-card/main/images/fuite-demo.png" alt="Fuite signalée" width="300"> |
+
+*Aperçus réalisés avec la démo et des valeurs fictives.*
+
 ## Ce que la carte affiche
 
 - **Aujourd'hui, en direct** : consommation depuis minuit en litres (et en m³), coût, écart avec hier à la même heure.
